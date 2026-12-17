@@ -25,7 +25,6 @@ import { Sound } from './game/sound'
 import { announcement, type Lang } from './game/announce'
 import { autoDrive, newAto } from './game/ato'
 import { Phone } from './phone'
-import { net, type CrewMember, type NetMsg } from './net'
 
 /** Degrees between knob positions; N points straight up, D/R to the right, S/EB to the left. */
 const KNOB_STEP = 48
@@ -37,13 +36,8 @@ export type Role = 'driver' | 'passenger'
 export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId = 'pink'): () => void {
   const passenger = role === 'passenger'
   setLine(line) // before anything reads the stations
-  // boarded a friend's train from the start screen: we follow their state instead of simulating our own
-  const joined = net.takeJoined()
-  const guest = joined && joined.line === line && (joined.role === 'passenger') === passenger ? joined : null
-  if (joined && !guest) net.leave()
-  const coDriver = guest?.role === 'codriver'
-  /** Our train's seed picks its number: random for a train we drive, the host's for one we've boarded */
-  const seed = guest?.seed ?? (passenger ? 1 : 1000 + Math.floor(Math.random() * 900000))
+  /** Our train's seed picks its number: random for a train we drive */
+  const seed = passenger ? 1 : 1000 + Math.floor(Math.random() * 900000)
   // arriving from another line at an interchange: board the waiting train there, not at the start
   const xfer = takeTransfer(line, role)
   document.title = passenger ? `Ride the ${LINE.name} · metro` : `${LINE.name} Driver · metro`
@@ -53,7 +47,6 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   const linePicker = `<div class="line-pick">${Object.values(LINES)
     .map((l) => `<a href="#/${passenger ? 'ride' : 'play'}/${l.id}" class="${l.id === LINE.id ? 'on' : ''}" style="--c:${l.accent}"><i></i>${esc(l.name)}<small>${esc(l.stations[0].name)} – ${esc(l.stations[l.stations.length - 1].name)}</small></a>`)
     .join('')}</div>`
-  const driver: string | null = null // no accounts: everyone plays under a default name
   /** A touch screen with no mouse: prompts name the buttons instead of the keys */
   const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches
 
@@ -305,12 +298,6 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
           <div><kbd>M</kbd> Mute &nbsp; <kbd>P</kbd> Pause</div>
           <div><kbd>N</kbd> Take out your phone: live trip, camera, messages, music, games</div>
         </div>
-        <form class="mp-join" autocomplete="off">
-          <div class="mp-title">👥 Join a friend's train</div>
-          <input name="train" placeholder="Train number, e.g. AB2204" maxlength="8" autocapitalize="characters" spellcheck="false" />
-          <div class="mp-btns"><button value="codriver">Co-drive</button><button value="passenger">Ride along</button></div>
-          <div class="mp-err" hidden></div>
-        </form>
         <button class="primary" data-ov="start">Board the train</button>
         <a href="#/${passenger ? 'play' : 'ride'}/${line}" class="ov-link">${passenger ? 'Drive the train instead →' : 'Ride as a passenger instead →'}</a>
       </div>`
@@ -321,7 +308,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
         <div class="ov-badge">${esc(LINE.name)}</div>
         <h1>Metro Driver</h1>
         ${linePicker}
-        <p class="ov-sub">${driver ? `Driver <b>${esc(driver)}</b>, take` : 'Take'} the train from <b>${esc(STATIONS[0].name)}</b> to <b>${esc(STATIONS[terminusOf(1)].name)}</b>, change ends and drive it back.
+        <p class="ov-sub">Take the train from <b>${esc(STATIONS[0].name)}</b> to <b>${esc(STATIONS[terminusOf(1)].name)}</b>, change ends and drive it back.
         Stop on the mark at every platform, keep under the speed limits, obey signals and stay on schedule.</p>
         <div class="touch-help">
           <div><b>Hold BRAKE</b> to brake · <b>▲ / ▼ Knob</b> or turn the dial: N → D (drive) → S (speed)</div>
@@ -345,13 +332,6 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
           <div><kbd>L</kbd> Announcements: ಕನ್ನಡ + English / ಕನ್ನಡ / English</div>
         </div>
         <p class="ov-tip">You're in the driver's seat — ${touch ? 'drag' : 'hold <b>A</b>/<b>D</b> or drag'} to rotate the view. Tip: watch the <b>STOP AT</b> distance and hold <b>BRAKE</b> when the BRAKE lamp lights up.</p>
-        <p class="mp-own">Your train is <b>${esc(world.trainNo)}</b>: once you start, friends can join it with that number as co-driver or passenger.</p>
-        <form class="mp-join" autocomplete="off">
-          <div class="mp-title">👥 Join a friend's train</div>
-          <input name="train" placeholder="Train number, e.g. AB2204" maxlength="8" autocapitalize="characters" spellcheck="false" />
-          <div class="mp-btns"><button value="codriver">Co-drive</button><button value="passenger">Ride along</button></div>
-          <div class="mp-err" hidden></div>
-        </form>
         <button class="primary" data-ov="start">Start driving</button>
         <a href="#/${passenger ? 'play' : 'ride'}/${line}" class="ov-link">${passenger ? 'Drive the train instead →' : 'Ride as a passenger instead →'}</a>
       </div>`
@@ -364,23 +344,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
       <div class="ov-card">
         <h1>Paused</h1>
         <button class="primary" data-ov="resume">Resume</button>
-        ${guest
-          ? `<button class="secondary" data-ov="getoff">Leave ${esc(guest.driver)}'s train ${esc(guest.train)}</button>`
-          : `<button class="secondary" data-ov="restart">${passenger ? 'Start the journey again' : 'Restart run'}</button>`}
-        <a href="#/${passenger ? 'play' : 'ride'}/${line}" class="ov-link">${passenger ? 'Drive the train instead →' : 'Ride as a passenger instead →'}</a>
-      </div>`
-  }
-
-  /** The train we were on has gone (the driver left, or the connection dropped) */
-  function showEnded(reason: string) {
-    mode = 'ended'
-    overlay.hidden = false
-    overlay.innerHTML = `
-      <div class="ov-card">
-        <div class="ov-badge">Train ${esc(guest!.train)}</div>
-        <h1>Off the train</h1>
-        <p class="ov-sub">${esc(reason)}.</p>
-        <button class="primary" data-ov="getoff">${passenger ? 'Ride on your own' : 'Drive your own train'}</button>
+        <button class="secondary" data-ov="restart">${passenger ? 'Start the journey again' : 'Restart run'}</button>
         <a href="#/${passenger ? 'play' : 'ride'}/${line}" class="ov-link">${passenger ? 'Drive the train instead →' : 'Ride as a passenger instead →'}</a>
       </div>`
   }
@@ -433,12 +397,6 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     checkKannadaVoice()
     overlay.hidden = true
     mode = 'running'
-    if (!passenger && !guest && !hosting) {
-      hosting = true
-      void net.host(world.trainNo, line, seed, driver ?? 'Driver').then((ok) => {
-        if (!ok) hosting = false
-      })
-    }
   }
 
   function restart() {
@@ -454,7 +412,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
   /** The station the passenger can get off at right now: the train is standing there with its doors open */
   function alightHere(): number | null {
-    if (!passenger || guest || mode !== 'running' || !g.dwell || g.oos || g.doors === 'closed') return null
+    if (!passenger || mode !== 'running' || !g.dwell || g.oos || g.doors === 'closed') return null
     const i = g.dwell.station
     // not where you've only just got on
     if (i === boarded.station && g.trip === boarded.trip) return null
@@ -515,31 +473,9 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     phone?.notify('metro', 'Namma Metro', `Welcome aboard · towards ${STATIONS[terminusOf(d)].name}`)
   }
 
-  overlay.addEventListener('submit', async (e) => {
-    e.preventDefault()
-    const form = e.target as HTMLFormElement
-    const role = ((e as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'codriver' ? 'codriver' : 'passenger'
-    const no = (form.elements.namedItem('train') as HTMLInputElement).value.toUpperCase().replace(/[^A-Z0-9]/g, '')
-    const err = form.querySelector<HTMLElement>('.mp-err')!
-    const show = (t: string) => {
-      err.textContent = t
-      err.hidden = false
-    }
-    if (!/^[A-Z]{2}\d{4}$/.test(no)) return show('A train number is two letters and four digits, like AB2204')
-    form.querySelectorAll('button').forEach((b) => (b.disabled = true))
-    const r = await net.join(no, role, driver ?? (role === 'codriver' ? 'Co-driver' : 'Passenger'))
-    form.querySelectorAll('button').forEach((b) => (b.disabled = false))
-    if (typeof r === 'string') return show(r)
-    net.setJoined(r)
-    goTo(`#/${r.role === 'passenger' ? 'ride' : 'play'}/${r.line}`)
-  })
-
   overlay.addEventListener('click', (e) => {
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-ov]')?.dataset.ov
-    if (act === 'getoff') {
-      net.leave()
-      goTo(location.hash)
-    } else if (act === 'start' || act === 'resume') start()
+    if (act === 'start' || act === 'resume') start()
     else if (act === 'restart') restart()
     else if (act?.startsWith('xfer:')) changeLine(act)
     else if (act?.startsWith('board:')) {
@@ -552,8 +488,6 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
   function act(a: string) {
     if (mode !== 'running') return
-    // a co-driver's controls go to the driver's browser, which runs the train; the view stays ours
-    if (coDriver && a !== 'cam' && a !== 'center') return net.send({ t: 'input', a })
     if (a === 'up') stepLever(g, 1)
     else if (a === 'down') stepLever(g, -1)
     else if (a === 'doors') {
@@ -564,10 +498,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     else if (a === 'eb') emergency(g)
     else if (a === 'oos') setOutOfService(g, !g.oos)
     else if (a === 'rev') setLever(g, leverOf(g) === 'R' ? 'N' : 'R')
-    else if (a === 'horn') {
-      sound.horn()
-      outEvents.push('horn')
-    }
+    else if (a === 'horn') sound.horn()
     else if (a === 'wiper') {
       world.wipersOn = !world.wipersOn
       say(g, world.wipersOn ? 'Wipers on' : 'Wipers off', 'info')
@@ -684,18 +615,8 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
   // ---------- BRAKE: applied only while held ----------
   const brakeBtn = $('[data-hold="brake"]')
-  let brakeHeld = false
-  /** Hold or release the brake: our own train, or (co-driving) the driver's */
-  function brake(on: boolean) {
-    if (!coDriver) return setBrake(g, on)
-    if (on === brakeHeld) return
-    brakeHeld = on
-    net.send({ t: 'input', a: on ? 'brake:1' : 'brake:0' })
-  }
-  function lever(l: (typeof LEVER)[number]) {
-    if (coDriver) net.send({ t: 'input', a: `lever:${l}` })
-    else setLever(g, l)
-  }
+  const brake = (on: boolean) => setBrake(g, on)
+  const lever = (l: (typeof LEVER)[number]) => setLever(g, l)
   brakeBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault()
     brakeBtn.setPointerCapture(e.pointerId)
@@ -1034,15 +955,8 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     last = now
 
     if (mode === 'running') {
-      if (guest) {
-        // between the driver's updates, keep the train rolling at its last speed
-        sinceState += dt
-        if (sinceState < 0.4) g.x += g.v * g.dir * dt
-      } else {
-        if (passenger) autoDrive(g, ato, dt)
-        update(g, dt)
-        outEvents.push(...g.events)
-      }
+      if (passenger) autoDrive(g, ato, dt)
+      update(g, dt)
       handleEvents(g.events)
       g.events.length = 0
       if (g.overspeed) {
@@ -1052,12 +966,11 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
           beepT = 0.45
         }
       }
-      if (g.finished && endShown !== g.trip && !guest) {
+      if (g.finished && endShown !== g.trip) {
         endT += dt
         if (endT > 3) showEnd()
       }
     }
-    if (hosting) sendState(dt)
     finishFrame(dt)
   }
 
@@ -1100,7 +1013,6 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     prompt.style.bottom = `${botH + 18}px`
     toasts.style.top = `${topH + 12}px`
     drvTools.style.top = `${topH + 10}px`
-    crewEl.style.top = `${topH + 10}px`
     world.render(g, mode === 'paused' ? 0 : dt, topH, passenger ? botH : 0)
     if (phone) {
       phone.el.style.bottom = `${botH + 14}px`
@@ -1119,7 +1031,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
   /** Lines you can change to right now: only while the train stands at an interchange platform */
   function transferHere() {
-    return g.dwell && !g.oos && mode === 'running' && !guest ? interchanges(g.dwell.station) : []
+    return g.dwell && !g.oos && mode === 'running' ? interchanges(g.dwell.station) : []
   }
 
   function showTransfer() {
@@ -1158,129 +1070,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     location.hash = `#/${passenger ? 'ride' : 'play'}/${id}`
   }
 
-  // ---------- multiplayer: hosting our train, or riding / co-driving a friend's ----------
-  /** We're registered with the server as this train's driver */
-  let hosting = false
-  /** Sounds since the last state we sent: the train's events plus the horn */
-  const outEvents: string[] = []
-  let crew: CrewMember[] = guest?.crew ?? []
-  let hostMsgs = new Set<Game['msgs'][number]>()
-  let lastApply = performance.now()
-  let hostPaused = false
-  let sendT = 0
-  let fullT = 0
-  let sinceState = 0
-  let lastResults = -1
-  const crewEl = document.createElement('div')
-  crewEl.className = 'crew-badge'
-  crewEl.hidden = true
-  app.querySelector('.game')!.append(crewEl)
-
-  function showCrew() {
-    const no = guest?.train ?? world.trainNo
-    crewEl.hidden = !guest && crew.length < 2
-    const label = (r: CrewMember['role']) => (r === 'driver' ? '🧑‍✈️' : r === 'codriver' ? '🎮' : '🧳')
-    crewEl.innerHTML = `<b>👥 ${esc(no)}</b>${crew.map((c) => `<span title="${c.role}">${label(c.role)} ${esc(c.name)}</span>`).join('')}`
-  }
-
-  /** The driver's browser sends everyone aboard the train's state ~15 times a second */
-  function sendState(dt: number) {
-    if (crew.length < 2) {
-      outEvents.length = 0
-      return
-    }
-    sendT -= dt
-    fullT -= dt
-    if (sendT > 0) return
-    sendT = 1 / 15
-    const { people, results, events: _e, ...core } = g
-    const msg: NetMsg = { t: 'state', g: core, ev: outEvents.splice(0), w: world.wipersOn, l: world.lightsOn, paused: mode !== 'running' }
-    if (fullT <= 0) {
-      // everyone waiting on every platform, now and then (and as soon as someone boards)
-      fullT = 2
-      msg.people = people
-    } else {
-      // the platforms where people are walking right now
-      const pp: Record<number, unknown> = {}
-      for (const i of new Set([g.dwell?.station ?? g.target, g.target])) if (people[i]) pp[i] = people[i]
-      msg.pp = pp
-    }
-    if (results.length !== lastResults) {
-      lastResults = results.length
-      msg.res = results
-    }
-    net.send(msg)
-  }
-
-  /** A guest takes the driver's state as its own */
-  function applyState(m: NetMsg) {
-    // our own messages (who boarded, wipers on…) live alongside the driver's
-    const now = performance.now()
-    const local = g.msgs.filter((x) => !hostMsgs.has(x))
-    for (const x of local) {
-      x.id = -Math.abs(x.id)
-      x.age += (now - lastApply) / 1000
-    }
-    lastApply = now
-    if (m.paused !== hostPaused) {
-      hostPaused = !!m.paused
-      say(g, hostPaused ? `${guest!.driver} paused the game` : `${guest!.driver} is back`, 'info')
-      local.push(g.msgs[g.msgs.length - 1])
-    }
-    Object.assign(g, m.g)
-    hostMsgs = new Set(g.msgs)
-    g.msgs = [...g.msgs, ...local.filter((x) => x.age < 4)].slice(-5)
-    if (m.people) g.people = m.people
-    if (m.pp) for (const [i, list] of Object.entries(m.pp)) g.people[Number(i)] = list as Game['people'][number]
-    if (m.res) g.results = m.res
-    world.wipersOn = !!m.w
-    world.lightsOn = !!m.l
-    g.events = []
-    sinceState = 0
-    if (mode === 'running') handleEvents(m.ev ?? [])
-  }
-
-  /** A co-driver's control, arriving at the driver's browser */
-  function remoteInput(a: string) {
-    if (mode !== 'running') return
-    if (a === 'brake:1' || a === 'brake:0') setBrake(g, a === 'brake:1')
-    else if (a.startsWith('lever:')) {
-      const l = a.slice(6) as (typeof LEVER)[number]
-      if (LEVER.includes(l)) setLever(g, l)
-    } else if (a !== 'cam' && a !== 'center') act(a)
-  }
-
-  net.listen((m) => {
-    if (m.t === 'state' && guest) applyState(m)
-    else if (m.t === 'input' && hosting) remoteInput(m.a)
-    else if (m.t === 'hosted') say(g, `Train ${m.train} is open: friends can join with its number`, 'good')
-    else if (m.t === 'crew') {
-      const before = new Set(crew.map((c) => c.id))
-      const now = new Set((m.crew as CrewMember[]).map((c) => c.id))
-      for (const c of m.crew as CrewMember[]) if (crew.length && !before.has(c.id)) say(g, `${c.name} boarded as ${c.role === 'codriver' ? 'co-driver' : 'a passenger'}`, 'good')
-      for (const c of crew) if (!now.has(c.id)) say(g, `${c.name} got off`, 'info')
-      if ((m.crew as CrewMember[]).length > crew.length) fullT = 0
-      crew = m.crew
-      showCrew()
-    } else if (m.t === 'ended' && guest) showEnded(m.reason)
-    else if (m.t === 'closed') {
-      if (guest) showEnded('Lost the connection to the multiplayer server')
-      else if (hosting) {
-        hosting = false
-        crew = []
-        showCrew()
-        say(g, 'Multiplayer server disconnected: friends can no longer join', 'warn')
-      }
-    } else if (m.t === 'error') say(g, m.msg, 'warn')
-  })
-
-  if (guest) {
-    // straight into the friend's train: no start screen
-    start()
-    fade.classList.add('on')
-    say(g, `${coDriver ? 'Co-driving' : 'Riding'} ${guest.driver}'s train ${guest.train}`, 'good')
-    showCrew()
-  } else if (xfer) {
+  if (xfer) {
     // straight onto the platform of the new line: no start screen
     start()
     fade.classList.add('on')
@@ -1292,9 +1082,6 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   raf = requestAnimationFrame(frame)
 
   return () => {
-    net.listen(null)
-    if (hosting || guest) net.leave()
-    crewEl.remove()
     cancelAnimationFrame(raf)
     window.removeEventListener('keydown', onKey)
     window.removeEventListener('keydown', onFpsKey)
@@ -1335,15 +1122,9 @@ function takeTransfer(line: LineId, role: Role): Transfer | null {
   return t
 }
 
-/** Typing into a text box (the join form, the phone) mustn't drive the train */
+/** Typing into a text box (the phone's notes or messages) mustn't drive the train */
 function typing(e: KeyboardEvent) {
   return !!(e.target as HTMLElement | null)?.matches?.('input, textarea')
-}
-
-/** Go to a page; if we're already on it, build it again */
-function goTo(hash: string) {
-  if (location.hash === hash) window.dispatchEvent(new HashChangeEvent('hashchange'))
-  else location.hash = hash
 }
 
 function fmtTime(s: number) {

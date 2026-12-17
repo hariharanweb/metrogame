@@ -672,21 +672,3 @@ kbd { display: inline-block; font: 600 11px ui-monospace, Menlo, monospace; back
   .ride-bar .ride-alight:hover { background: #2e7d4f; }
 }
 
-/* ================= Multiplayer ================= */
-.mp-own { font-size: 13px; color: #4b5563; margin: 12px 0 0; }
-.mp-own b { font-family: ui-monospace, Menlo, monospace; color: #16181d; background: #eef0f3; padding: 1px 6px; border-radius: 4px; letter-spacing: .04em; }
-.mp-join { margin: 14px 0 10px; padding: 12px; border: 1px dashed #c9cdd3; border-radius: 10px; text-align: left; }
-.mp-title { font-size: 13px; font-weight: 700; color: #374151; margin-bottom: 8px; }
-.mp-join input { width: 100%; box-sizing: border-box; font: 600 16px ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; padding: 10px 12px; border: 1px solid #d0d4d9; border-radius: 8px; color: #16181d; background: #fff; }
-.mp-join input::placeholder { text-transform: none; letter-spacing: 0; font: 400 14px system-ui, sans-serif; color: #9aa0a7; }
-.mp-btns { display: flex; gap: 8px; margin-top: 8px; }
-.mp-btns button { flex: 1; min-height: 44px; font: 600 14px system-ui, sans-serif; border-radius: 8px; border: 1px solid #d0d4d9; background: #fff; color: #16181d; cursor: pointer; }
-.mp-btns button:first-child { background: #1f2937; color: #fff; border-color: #1f2937; }
-.mp-btns button:disabled { opacity: .5; cursor: wait; }
-.mp-err { margin-top: 8px; font-size: 13px; color: #c62828; }
-.mp-err[hidden] { display: none; }
-
-.crew-badge { position: absolute; left: max(12px, env(safe-area-inset-left)); top: 120px; z-index: 5; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 10px; background: rgba(6, 12, 18, .6); border: 1px solid rgba(120, 230, 255, .35); color: #e8f9ff; font: 500 12px system-ui, sans-serif; pointer-events: none; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); max-width: 45vw; }
-.crew-badge b { font: 700 12px ui-monospace, Menlo, monospace; letter-spacing: .06em; color: #7dfc9c; }
-.crew-badge span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.crew-badge[hidden] { display: none; }
