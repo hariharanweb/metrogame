@@ -650,26 +650,145 @@ kbd { display: inline-block; font: 600 11px ui-monospace, Menlo, monospace; back
   .game:not(.passenger) .buttons button.brake, .game:not(.passenger) .buttons button.oos { grid-column: span 2; }
 }
 
+/* .game.touch is set from JS (play.ts) for touch-first devices, iPads included: they report
+   any-pointer: fine with a Pencil, keyboard or trackpad, so media queries alone took them for laptops */
 @media (pointer: coarse) {
-  /* finger-sized targets */
-  .game:not(.passenger) .buttons button { min-height: 44px; }
-  .ride-bar button { min-height: 44px; padding: 10px 14px; }
-  .ov-card .secondary, .ov-card .primary { min-height: 48px; }
   .lamp#lamp-sound { cursor: pointer; }
 }
-@media (pointer: coarse) and (not (any-pointer: fine)) {
-  .touch-help { display: block; }
-  .keys { display: none; }
-  .ride-bar .ride-hint { display: none; }
-  .ride-bar .ride-hint.touch { display: inline; }
+/* finger-sized targets */
+.game.touch:not(.passenger) .buttons button { min-height: 44px; }
+.game.touch .ride-bar button { min-height: 44px; padding: 10px 14px; }
+.game.touch .ov-card .secondary, .game.touch .ov-card .primary { min-height: 48px; }
+/* help names gestures and buttons instead of keys */
+.game.touch .touch-help { display: block; }
+.game.touch .keys { display: none; }
+.game.touch .ride-bar .ride-hint { display: none; }
+.game.touch .ride-bar .ride-hint.touch { display: inline; }
+/* dragging the view does what the Rotate / Forward buttons do */
+.game.touch:not(.passenger) .buttons button.look, .game.touch .ride-bar button.look { display: none; }
+/* glows from :hover stay stuck after a tap on touch screens */
+.game.touch:not(.passenger) .buttons button:hover { background: rgba(var(--c), .08); box-shadow: inset 0 0 10px rgba(var(--c), .08); }
+.game.touch:not(.passenger) .buttons button.wiper.on:hover, .game.touch:not(.passenger) .buttons button.lights.on:hover { background: rgba(var(--c), .4); box-shadow: 0 0 16px rgba(var(--c), .6); }
+.game.touch:not(.passenger) .buttons button.oos.on:hover { background: rgba(245,158,11,.45); box-shadow: 0 0 16px rgba(245,158,11,.6); }
+.game.touch .ride-bar button:hover { background: #343a42; }
+.game.touch .ride-bar .ride-phone:hover { background: #4b3a5c; }
+.game.touch .ride-bar .ride-alight:hover { background: #2e7d4f; }
+.game.touch .line-pick a:not(.on):hover { border-color: #d9dde2; }
+
+/* ================= Tablets (iPad): the full console, but compact ================= */
+/* upright: dials on one row, the buttons in two rows of six underneath */
+@media (min-width: 561px) and (max-width: 900px) and (min-height: 481px) {
+  .game.touch:not(.passenger) .console { gap: 8px; }
+  .game.touch:not(.passenger) .buttons { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; padding: 6px; }
+  .game.touch:not(.passenger) .buttons button { font-size: 13px; padding: 6px 4px; min-height: 48px; }
+  .game.touch:not(.passenger) .buttons button.brake { grid-column: span 2; font-size: 15px; }
+  .game.touch:not(.passenger) .buttons button.oos { grid-column: auto; order: 10; font-size: 11px; letter-spacing: .02em; line-height: 1.15; }
+  .game.touch:not(.passenger) #speedo { width: 120px; height: 120px; }
+  .game.touch:not(.passenger) .knob { zoom: .85; align-self: center; }
 }
-/* glows from :hover stay stuck after a tap on touch screens: only show them with a real pointer */
-@media (hover: none) {
-  .game:not(.passenger) .buttons button:hover { background: rgba(var(--c), .08); box-shadow: inset 0 0 10px rgba(var(--c), .08); }
-  .game:not(.passenger) .buttons button.wiper.on:hover, .game:not(.passenger) .buttons button.lights.on:hover { background: rgba(var(--c), .4); box-shadow: 0 0 16px rgba(var(--c), .6); }
-  .game:not(.passenger) .buttons button.oos.on:hover { background: rgba(245,158,11,.45); box-shadow: 0 0 16px rgba(245,158,11,.6); }
-  .ride-bar button:hover { background: #343a42; }
-  .ride-bar .ride-phone:hover { background: #4b3a5c; }
-  .ride-bar .ride-alight:hover { background: #2e7d4f; }
+/* on its side: a four-wide button block, so it is shorter and covers less of the view */
+@media (min-width: 901px) and (max-width: 1400px) {
+  .game.touch:not(.passenger) .buttons { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .game.touch:not(.passenger) .buttons button { padding: 6px 4px; min-height: 46px; }
+  .game.touch:not(.passenger) .buttons button.brake { grid-column: span 4; }
+  .game.touch:not(.passenger) .buttons button.oos { grid-column: span 2; order: 10; font-size: 11px; }
 }
 
+/* ================= Phones: the view first, controls compact ================= */
+.buttons button.more { display: none; }
+.drv-tools .lbl, .ride-bar .lbl { white-space: pre; }
+/* nothing floats over the start / pause cards */
+.game:has(.overlay:not([hidden])) .drv-tools { display: none; }
+/* the phone sits well below the screen when put away, whatever its height */
+.phone:not(.open) { transform: translateY(120vh) rotate(4deg); }
+@media (max-width: 700px) { .phone:not(.open) { transform: translate(50%, 120vh); } }
+
+@media (max-width: 560px), (max-height: 480px) {
+  /* top bar */
+  .pis { padding: 5px 8px 4px; }
+  .pis-top { gap: 6px; }
+  .pis-name { padding: 3px 6px; gap: 2px; }
+  .pis-name .pis-cap { font-size: 8px; }
+  .pis-name b, .pis-name b.kn { font-size: 12px; }
+  .pis-box .pill { font-size: 9px; padding: 1px 6px; }
+  .pis-box b { font-size: 13px; padding: 2px 6px; }
+  .pis-meta #hud-clock { font-size: 15px; }
+  .pis-meta #hud-due { font-size: 10px; }
+
+  /* tools: icons, smaller */
+  .drv-tools { gap: 6px; }
+  .drv-tools button { font-size: 12px; padding: 5px 9px; min-height: 34px; border-radius: 8px; }
+  .drv-tools .lbl { display: none; }
+
+  /* messages: the latest two, wrapping instead of running off the edge */
+  .toasts { gap: 4px; width: max-content; max-width: 92vw; }
+  .toast { font-size: 12px; padding: 5px 11px; white-space: normal; text-align: center; }
+  .toasts .toast:not(:nth-last-child(-n+2)) { display: none; }
+  .prompt { font-size: 13px; padding: 7px 12px; white-space: normal; text-align: center; width: max-content; max-width: 88vw; }
+  .caption { font-size: 13px; padding: 6px 10px; }
+  .caption.kn { font-size: 14px; }
+
+  /* driver console: small dials, the main controls only until More is tapped */
+  .game:not(.passenger) .console { gap: 6px; padding: 6px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+  .game:not(.passenger) .panel { padding: 5px; border-radius: 8px; }
+  .game:not(.passenger) #speedo { width: 68px; height: 68px; }
+  .game:not(.passenger) .speedo-wrap { padding: 2px; align-self: center; }
+  .game:not(.passenger) .knob { zoom: .6; align-self: center; }
+  .game:not(.passenger) .screen { min-width: 0; gap: 1px; border-width: 2px; justify-content: center; }
+  .game:not(.passenger) .screen .train-no, .game:not(.passenger) .screen .bar, .game:not(.passenger) .screen .lbl { display: none; }
+  .game:not(.passenger) .screen .big { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+  .game:not(.passenger) .screen .dist { font-size: 17px; line-height: 1.1; }
+  .game:not(.passenger) .screen .row { font-size: 10px; }
+  .game:not(.passenger) .buttons { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; padding: 5px; min-width: 0; }
+  .game:not(.passenger) .buttons button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 2px; font-size: 11px; min-height: 42px; letter-spacing: 0; }
+  .game:not(.passenger) .buttons button.brake { grid-column: span 2; font-size: 13px; letter-spacing: .04em; order: 0; }
+  .game:not(.passenger) .buttons button.oos { grid-column: span 2; font-size: 10px; }
+  .game:not(.passenger) .buttons button.more { display: block; order: 5; white-space: normal; line-height: 1.15; }
+  .game:not(.passenger) .buttons button.x { display: none; order: 10; }
+  .game:not(.passenger) .console.more .buttons button.x { display: block; }
+  .game:not(.passenger) .buttons button.look { display: none; }
+
+  /* passenger bar: one row of icon buttons */
+  .game.passenger .ride-bar { gap: 6px; padding: 6px 8px max(8px, env(safe-area-inset-bottom)); flex-wrap: nowrap; }
+  .ride-bar button { padding: 8px 10px; font-size: 13px; min-height: 42px; white-space: nowrap; }
+  .ride-bar .lbl, .ride-bar .ride-hint, .ride-bar .ride-hint.touch, .ride-bar button.look { display: none !important; }
+
+  /* start / pause cards */
+  .overlay { padding: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom)); }
+  .ov-card { padding: 16px 14px 0; border-radius: 14px; }
+  .ov-card h1 { font-size: 22px; margin: 4px 0 6px; }
+  .ov-sub, .ov-depots, .ov-tip { font-size: 12.5px; margin-bottom: 10px; }
+  .line-pick { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .line-pick a { padding: 7px 6px 7px 22px; font-size: 12px; border-radius: 8px; }
+  .line-pick a i { left: 7px; top: 10px; width: 10px; height: 10px; }
+  .line-pick a small { display: none; }
+  .touch-help, .keys { font-size: 12px; padding: 10px; }
+  /* the button to start stays in reach at the bottom of the card */
+  .ov-card [data-ov='start'], .ov-card [data-ov='resume'] { position: sticky; bottom: 0; box-shadow: 0 -10px 14px #fff; }
+  .ov-card > :last-child { margin-bottom: 14px; }
+}
+
+/* phones upright: route strip as dots only */
+@media (max-width: 560px) {
+  .route { margin-top: 5px; padding: 8px 10px 6px; border-width: 2px; }
+  .route .stop em, .route .stop small, .route-logo, .route-clock { display: none; }
+  .route .stop.xfer::after { top: -4px; height: 21px; }
+  .game:not(.passenger) .console { grid-template-columns: auto 1fr auto; grid-template-areas: 'speedo dmi knob' 'buttons buttons buttons'; }
+}
+
+/* phones on their side: no route strip, the console in one low row */
+@media (max-height: 480px) and (orientation: landscape) {
+  .route { display: none; }
+  .pis-name .pis-cap { display: none; }
+  .pis-top { max-width: calc(100% - 130px); } /* leave the top-right corner to the tools */
+  .game:not(.passenger) .console { display: grid; grid-template-columns: auto minmax(120px, 190px) 1fr auto; grid-template-areas: 'speedo dmi buttons knob'; align-items: center; }
+  .game:not(.passenger) .buttons button { min-height: 38px; }
+  .ov-card { max-width: 640px; }
+  .line-pick { grid-template-columns: repeat(5, 1fr); }
+}
+
+/* the narrowest phones (iPhone SE, mini): drop words the symbols already say */
+@media (max-width: 400px) {
+  .game:not(.passenger) .buttons button .nw { display: none; }
+  .game:not(.passenger) .buttons button[data-act='up'], .game:not(.passenger) .buttons button[data-act='down'] { font-size: 15px; }
+}

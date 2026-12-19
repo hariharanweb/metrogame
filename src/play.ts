@@ -52,11 +52,15 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   const linePicker = `<div class="line-pick">${Object.values(LINES)
     .map((l) => `<a href="#/${passenger ? 'ride' : 'play'}/${l.id}" class="${l.id === LINE.id ? 'on' : ''}" style="--c:${l.accent}"><i></i>${esc(l.name)}<small>${esc(l.stations[0].name)} – ${esc(l.stations[l.stations.length - 1].name)}</small></a>`)
     .join('')}</div>`
-  /** A touch screen with no mouse: prompts name the buttons instead of the keys */
-  const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches
+  /** A phone-sized screen: shorter labels on the buttons */
+  const small = matchMedia('(max-width: 560px), (max-height: 480px)')
+  /** A touch-first device: prompts name the buttons instead of the keys. iPads count even with a
+   *  Pencil, keyboard or trackpad (any-pointer: fine), and iPadOS Safari calls itself a Mac. */
+  const iPad = navigator.maxTouchPoints > 1 && /iPad|Macintosh/.test(navigator.userAgent)
+  const touch = iPad || (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches)
 
   app.innerHTML = `
-<div class="game${passenger ? ' passenger' : ''}" style="--line:${LINE.accent};--line-soft:${LINE.soft};--line-ink:${LINE.ink};--livery:${LINE.livery}">
+<div class="game${passenger ? ' passenger' : ''}${touch ? ' touch' : ''}" style="--line:${LINE.accent};--line-soft:${LINE.soft};--line-ink:${LINE.ink};--livery:${LINE.livery}">
   <canvas class="world"></canvas>
 
   <header class="pis">
@@ -104,7 +108,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   <div class="drv-tools" id="drv-tools">
     <button data-tool="xfer" class="drv-xfer" id="drv-xfer" title="Change lines (T)" hidden></button>
     <button data-tool="lang" id="drv-lang" title="Announcement language (L)">🔊</button>
-    <button data-tool="pause" title="Pause (P)">❚❚ Pause</button>
+    <button data-tool="pause" title="Pause (P)">❚❚<span class="lbl"> Pause</span></button>
   </div>
 
   <footer class="console">
@@ -140,31 +144,32 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
     <div class="panel buttons">
       <button data-hold="brake" class="brake" title="Hold to brake (B)">BRAKE</button>
-      <button data-act="oos" class="oos" title="Out of service: no stops, no points, up to 150 km/h (O)">OUT OF SERVICE</button>
-      <button data-act="up" title="Knob up: N → D → S (↑ / W)">▲ Knob</button>
-      <button data-act="down" title="Knob down: S → D → N (↓ / S)">▼ Knob</button>
+      <button data-act="oos" class="oos x" title="Out of service: no stops, no points, up to 150 km/h (O)">OUT OF SERVICE</button>
+      <button data-act="up" title="Knob up: N → D → S (↑ / W)">▲<span class="nw"> Knob</span></button>
+      <button data-act="down" title="Knob down: S → D → N (↓ / S)">▼<span class="nw"> Knob</span></button>
       <button data-act="doors" class="doors" title="Doors (Space)">Doors</button>
       <button data-act="eb" class="eb" title="Emergency brake (E)">EB</button>
-      <button data-act="rev" title="Reverser (R)">Rev</button>
-      <button data-act="horn" title="Horn (H)">Horn</button>
-      <button data-act="wiper" class="wiper" title="Wipers on / off (V)">Wiper</button>
-      <button data-act="lights" class="lights on" title="Headlights and cab lights on / off (G)">Lights</button>
-      <button data-act="cam" class="cam" title="Change camera (C)">Camera</button>
+      <button data-act="rev" class="x" title="Reverser (R)">Rev</button>
+      <button data-act="horn" class="x" title="Horn (H)">Horn</button>
+      <button data-act="wiper" class="wiper x" title="Wipers on / off (V)">Wiper</button>
+      <button data-act="lights" class="lights on x" title="Headlights and cab lights on / off (G)">Lights</button>
+      <button data-act="cam" class="cam x" title="Change camera (C)">Cam<span class="nw">era</span></button>
       <button data-hold="left" class="look" title="Rotate view left (hold A)">⟲ Rotate</button>
       <button data-hold="right" class="look" title="Rotate view right (hold D)">Rotate ⟳</button>
       <button data-act="center" class="look wide" title="Face forward (F / double-click)">Forward</button>
+      <button data-act="more" class="more" title="More controls: out of service, reverser, horn, wipers, lights, camera" aria-expanded="false">⋯ More</button>
     </div>
   </footer>
 
   <footer class="ride-bar" id="ride-bar">
-    <button data-ride="cam" title="Change view (C)">👁 View</button>
+    <button data-ride="cam" title="Change view (C)">👁<span class="lbl"> View</span></button>
     <button data-ride="lang" title="Announcement language (L)" id="ride-lang"></button>
     <button data-ride="sound" title="Sound on/off (M)" id="ride-sound"></button>
-    <button data-ride="center" title="Look ahead (F / double-click)">↺ Look ahead</button>
-    <button data-ride="pause" title="Pause (P)">❚❚ Pause</button>
+    <button data-ride="center" class="look" title="Look ahead (F / double-click)">↺ Look ahead</button>
+    <button data-ride="pause" title="Pause (P)">❚❚<span class="lbl"> Pause</span></button>
     <button data-ride="xfer" class="ride-xfer" id="ride-xfer" title="Change lines (T)" hidden></button>
     <button data-ride="alight" class="ride-alight" id="ride-alight" title="Get off at this station (G)" hidden></button>
-    <button data-ride="phone" class="ride-phone" title="Take out your phone (N)">📱 Phone</button>
+    <button data-ride="phone" class="ride-phone" title="Take out your phone (N)">📱<span class="lbl"> Phone</span></button>
     <span class="ride-hint">Drag to look around · scroll to zoom · N for your phone · G to get off</span>
     <span class="ride-hint touch">Drag to look around · pinch to zoom · double-tap to look ahead</span>
   </footer>
@@ -521,6 +526,13 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')
     if (!b) return
     e.preventDefault()
+    if (b.dataset.act === 'more') {
+      // small screens show only the main controls; the rest fold away behind this
+      const open = consoleEl.classList.toggle('more')
+      b.setAttribute('aria-expanded', String(open))
+      b.textContent = open ? '✕ Less' : '⋯ More'
+      return
+    }
     act(b.dataset.act!)
   })
   $('#lamp-sound').addEventListener('click', () => sound.setMuted(!sound.muted))
@@ -564,7 +576,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   // ---------- FPS counter (F2 hides / shows it) ----------
   const fpsEl = document.createElement('div')
   fpsEl.className = 'fps'
-  fpsEl.hidden = prefs.fpsHidden
+  fpsEl.hidden = prefs.fpsHidden ?? touch // no FPS readout on phones unless asked for (F2)
   app.querySelector('.game')!.append(fpsEl)
   let fpsFrames = 0
   let fpsT = 0
@@ -598,10 +610,10 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     caption.textContent = line.text
     caption.className = `caption ${line.lang}`
   }
-  const LANG_MODES: { langs: Lang[]; label: string }[] = [
-    { langs: ['kn', 'en'], label: 'ಕನ್ನಡ + English' },
-    { langs: ['kn'], label: 'ಕನ್ನಡ only' },
-    { langs: ['en'], label: 'English only' },
+  const LANG_MODES: { langs: Lang[]; label: string; short: string }[] = [
+    { langs: ['kn', 'en'], label: 'ಕನ್ನಡ + English', short: 'ಕ + En' },
+    { langs: ['kn'], label: 'ಕನ್ನಡ only', short: 'ಕನ್ನಡ' },
+    { langs: ['en'], label: 'English only', short: 'En' },
   ]
   let langMode = Math.max(0, LANG_MODES.findIndex((m) => m.label === prefs.announce))
   sound.langs = LANG_MODES[langMode].langs
@@ -908,14 +920,14 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
       text(drvXfer, x.length ? `⇄ ${x.map((o) => o.line.name).join(' / ')}` : '')
       drvXfer.hidden = passenger || !x.length
       if (x[0]) drvXfer.style.setProperty('--x', x[0].line.accent)
-      text(drvLang, `🔊 ${LANG_MODES[langMode].label}`)
+      text(drvLang, `🔊 ${small.matches ? LANG_MODES[langMode].short : LANG_MODES[langMode].label}`)
       const off = alightHere()
       text(rideAlight, off === null ? '' : `🚶 Get off at ${STATIONS[off].name}`)
       rideAlight.hidden = off === null
     }
     if (passenger) {
-      text(rideLang, `🔊 ${LANG_MODES[langMode].label}`)
-      text(rideSound, sound.muted ? '🔇 Sound off' : '🔈 Sound on')
+      text(rideLang, `🔊 ${small.matches ? LANG_MODES[langMode].short : LANG_MODES[langMode].label}`)
+      text(rideSound, small.matches ? (sound.muted ? '🔇' : '🔈') : sound.muted ? '🔇 Sound off' : '🔈 Sound on')
     }
     text(prompt, passenger ? '' : promptText(speed))
     prompt.hidden = !prompt.textContent
@@ -1021,7 +1033,15 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     const topH = pis.getBoundingClientRect().height
     const botH = consoleEl.getBoundingClientRect().height
     prompt.style.bottom = `${botH + 18}px`
-    toasts.style.top = `${topH + 12}px`
+    // phones: messages drop below the tools at the top right, captions sit just above the console
+    toasts.style.top = `${topH + (small.matches && !passenger ? 54 : 12)}px`
+    if (small.matches) {
+      caption.style.top = 'auto'
+      caption.style.bottom = `${botH + (passenger ? 14 : 66)}px`
+    } else {
+      caption.style.top = `${topH + 64}px`
+      caption.style.bottom = 'auto'
+    }
     drvTools.style.top = `${topH + 10}px`
     world.render(g, mode === 'paused' ? 0 : dt, topH, passenger ? botH : 0)
     if (phone) {
@@ -1119,7 +1139,7 @@ interface Transfer {
 }
 
 /** Stateless: nothing is written to browser storage. Settings and line changes live in memory until the tab reloads. */
-const prefs = { fpsHidden: false, announce: '' }
+const prefs: { fpsHidden: boolean | null; announce: string } = { fpsHidden: null, announce: '' }
 let pendingTransfer: Transfer | null = null
 
 /** A line change handed over from the previous page, if it was for this line and role */
