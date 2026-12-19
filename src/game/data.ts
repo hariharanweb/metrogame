@@ -77,7 +77,28 @@ export interface Curve {
 
 // ---------------------------------------------------------------- the lines
 
-export type LineId = 'purple' | 'green' | 'yellow' | 'pink' | 'blue' | 'orange' | 'red' | 'grey'
+export type LineId = 'purple' | 'green' | 'yellow' | 'pink' | 'blue' | 'orange' | 'red' | 'grey' | 'black'
+
+/** A train depot beside the line: stabling sidings and a maintenance shed, joined to the line by a ramp */
+export interface Depot {
+  name: string
+  kn: string
+  /** The station it lies next to */
+  near: string
+}
+
+/** Where a depot sits along the line (m): ramp off the main line, then the yard */
+export interface DepotSite extends Depot {
+  /** The ramp leaves the main line here, beside the viaduct */
+  ramp: number
+  /** The yard runs from `from` to `to`; the ramp comes down to whichever end is nearer it */
+  from: number
+  to: number
+}
+
+/** Yard length and ramp length along the line (m) */
+export const DEPOT_LEN = 420
+export const DEPOT_RAMP = 320
 
 export interface Line {
   id: LineId
@@ -98,6 +119,8 @@ export interface Line {
   signalsDown: number[]
   /** Bends in the line, kept clear of the platforms */
   curves: Curve[]
+  /** Train depots along the line (see DEPOTS) */
+  depots: Depot[]
 }
 
 function rng(seed: number) {
@@ -164,7 +187,7 @@ function autoRoute(st: Station[], seed: number, from = -Infinity) {
 /** A line traced automatically: stations spread over its length, bends and signals generated */
 function line(id: LineId, name: string, kn: string, colours: Pick<Line, 'accent' | 'livery' | 'soft' | 'ink'>, list: Stop[], total: number, seed: number): Line {
   const stations = stops(list, total, seed)
-  return { id, name, kn, ...colours, stations, ...autoRoute(stations, seed + 1) }
+  return { id, name, kn, ...colours, stations, ...autoRoute(stations, seed + 1), depots: [] }
 }
 
 // Station lists follow the Bengaluru Urban Rail map; which stations are underground follows the
@@ -332,6 +355,7 @@ export const LINES: Record<LineId, Line> = {
     ],
     signalsUp: [2000, 8000, 12000, 15000, 18300],
     signalsDown: [17000, 14800, 10800, 6500, 3000],
+    depots: [],
     curves: [
       { from: 300, to: 900, deg: 28 },
       { from: 5050, to: 5600, deg: -45 },
@@ -369,6 +393,7 @@ export const LINES: Record<LineId, Line> = {
       { from: 5150, to: 5650, deg: -10 },
       ...PINK_NORTH_ROUTE.curves,
     ],
+    depots: [],
   },
 
   // Blue Line (elevated), Central Silk Board → KIAL Terminals: 29 stations, 58 km; the airport
@@ -508,6 +533,85 @@ export const LINES: Record<LineId, Line> = {
     12500,
     808,
   ),
+
+  // Black Line: the proposed Inner Ring Line (Line 9), a 34 km loop round the city centre, all of
+  // it underground. Stations follow the Wikipedia article (23 listed; the loop closes back at
+  // Yeshwanthpur). Interchange stations use the other lines' names so the boards pick them up.
+  black: line(
+    'black',
+    'Black Line',
+    'ಕಪ್ಪು ಮಾರ್ಗ',
+    { accent: '#26272b', livery: '#34363b', soft: '#c4c6cb', ink: '#ffffff' },
+    [
+      ['Yeshwanthpur', 'ಯಶವಂತಪುರ', U],
+      ['Indian Institute of Science', 'ಭಾರತೀಯ ವಿಜ್ಞಾನ ಸಂಸ್ಥೆ', U],
+      ['Mekhri Circle', 'ಮೇಖ್ರಿ ವೃತ್ತ', U],
+      ['Jaya Chamarajendra Nagar', 'ಜಯ ಚಾಮರಾಜೇಂದ್ರ ನಗರ', U],
+      ['Jayamahal', 'ಜಯಮಹಲ್', U],
+      ['Cantonment', 'ಕಂಟೋನ್ಮೆಂಟ್', U],
+      ['Halasuru Lake', 'ಹಲಸೂರು ಕೆರೆ', U],
+      ['Trinity', 'ಟ್ರಿನಿಟಿ', U],
+      ['Command Hospital', 'ಕಮಾಂಡ್ ಆಸ್ಪತ್ರೆ', U],
+      ['Domlur', 'ದೊಮ್ಮಲೂರು', U],
+      ['Embassy Golf Links', 'ಎಂಬೆಸಿ ಗಾಲ್ಫ್ ಲಿಂಕ್ಸ್', U],
+      ['Srinivagilu', 'ಶ್ರೀನಿವಾಗಿಲು', U],
+      ["St John's Hospital", 'ಸೇಂಟ್ ಜಾನ್ಸ್ ಆಸ್ಪತ್ರೆ', U],
+      ['Sudduguntepalya', 'ಸುದ್ದಗುಂಟೆಪಾಳ್ಯ', U],
+      ['Dairy Circle', 'ಡೈರಿ ವೃತ್ತ', U],
+      ['Wilson Garden', 'ವಿಲ್ಸನ್ ಗಾರ್ಡನ್', U],
+      ['Lalbagh', 'ಲಾಲ್‌ಬಾಗ್', U],
+      ['Basavanagudi', 'ಬಸವನಗುಡಿ', U],
+      ['Gavipura', 'ಗವಿಪುರ', U],
+      ['Azad Nagar (Sirsi Circle)', 'ಆಜಾದ್ ನಗರ (ಸಿರ್ಸಿ ವೃತ್ತ)', U],
+      ['Hosahalli', 'ಹೊಸಹಳ್ಳಿ', U],
+      ['Dhobi Ghat', 'ದೋಬಿ ಘಾಟ್', U],
+      ['Mahalakshmi', 'ಮಹಾಲಕ್ಷ್ಮಿ', U],
+    ],
+    34000,
+    909,
+  ),
+}
+
+// Depots, after BMRCL's list (operational, under construction and proposed). The Black Line's
+// depot is still to be decided, so it has none yet.
+const DEPOTS: Record<LineId, Depot[]> = {
+  purple: [
+    { name: 'Kadugodi Depot', kn: 'ಕಾಡುಗೋಡಿ ಡಿಪೋ', near: 'Whitefield (Kadugodi)' },
+    { name: 'Challaghatta Depot', kn: 'ಚಲ್ಲಘಟ್ಟ ಡಿಪೋ', near: 'Challaghatta' },
+  ],
+  green: [
+    { name: 'Peenya Depot', kn: 'ಪೀಣ್ಯ ಡಿಪೋ', near: 'Peenya' },
+    { name: 'Anjanapura Depot', kn: 'ಅಂಜನಾಪುರ ಡಿಪೋ', near: 'Silk Institute' },
+  ],
+  yellow: [{ name: 'Hebbagodi Depot', kn: 'ಹೆಬ್ಬಗೋಡಿ ಡಿಪೋ', near: 'Hebbagodi' }],
+  pink: [{ name: 'Kothanur Depot', kn: 'ಕೊತ್ತನೂರು ಡಿಪೋ', near: 'Kalena Agrahara' }],
+  blue: [
+    { name: 'Baiyappanahalli Depot', kn: 'ಬೈಯಪ್ಪನಹಳ್ಳಿ ಡಿಪೋ', near: 'KR Pura' },
+    { name: 'Shettigere Depot', kn: 'ಶೆಟ್ಟಿಗೆರೆ ಡಿಪೋ', near: 'Doddajala' },
+  ],
+  red: [{ name: 'Sarjapur Depot', kn: 'ಸರ್ಜಾಪುರ ಡಿಪೋ', near: 'Sarjapura Terminal' }],
+  orange: [{ name: 'Sumanahalli Depot', kn: 'ಸುಮನಹಳ್ಳಿ ಡಿಪೋ', near: 'Sumanahalli Cross' }],
+  grey: [{ name: 'Sumanahalli Depot', kn: 'ಸುಮನಹಳ್ಳಿ ಡಿಪೋ', near: 'Sumanahalli Cross' }],
+  black: [],
+}
+for (const l of Object.values(LINES)) l.depots = DEPOTS[l.id]
+
+/**
+ * Where each of the line's depots lies. The ramp leaves the line just past the station (just
+ * before it, at the last station) and comes down to the yard alongside the line.
+ */
+export function depotSites(l: Line = LINE): DepotSite[] {
+  const st = l.stations
+  return l.depots.flatMap((d) => {
+    const i = st.findIndex((s) => s.name === d.near)
+    if (i < 0) return []
+    if (i < st.length - 1) {
+      const ramp = st[i].x + PLATFORM_TO + 240
+      return [{ ...d, ramp, from: ramp + DEPOT_RAMP, to: ramp + DEPOT_RAMP + DEPOT_LEN }]
+    }
+    const ramp = st[i].x + PLATFORM_FROM - 240
+    return [{ ...d, ramp, from: ramp - DEPOT_RAMP - DEPOT_LEN, to: ramp - DEPOT_RAMP }]
+  })
 }
 
 // Interchanges: wherever another line calls at a station of the same name, say so on the boards

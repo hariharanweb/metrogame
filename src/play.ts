@@ -1,4 +1,4 @@
-import { LINE, LINES, PLATFORM_FROM, STATIONS, interchanges, originOf, setLine, stopMark, terminusOf, type Dir, type LineId } from './game/data'
+import { LINE, LINES, PLATFORM_FROM, STATIONS, depotSites, interchanges, originOf, setLine, stopMark, terminusOf, type Dir, type LineId } from './game/data'
 import {
   LEVER,
   effectiveNotch,
@@ -36,6 +36,11 @@ export type Role = 'driver' | 'passenger'
 export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId = 'pink'): () => void {
   const passenger = role === 'passenger'
   setLine(line) // before anything reads the stations
+  /** The line's depots, and a line about them for the start screen */
+  const depots = depotSites()
+  const depotNote = depots.length
+    ? `<p class="ov-depots">🏭 ${depots.length > 1 ? 'Depots' : 'Depot'}: ${depots.map((d) => `<b>${esc(d.name.replace(/ Depot$/, ''))}</b> (by ${esc(d.near)})`).join(' · ')}. Look out for the yard beside the line.</p>`
+    : `<p class="ov-depots">🏭 This line's depot is still to be decided.</p>`
   /** Our train's seed picks its number: random for a train we drive */
   const seed = passenger ? 1 : 1000 + Math.floor(Math.random() * 900000)
   // arriving from another line at an interchange: board the waiting train there, not at the start
@@ -286,6 +291,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
         ${linePicker}
         <p class="ov-sub">Take a seat on the ${esc(LINE.name)} from <b>${esc(STATIONS[0].name)}</b> to <b>${esc(STATIONS[terminusOf(1)].name)}</b> and back.
         The train drives itself (ATO): sit back, look out of the window and listen to the announcements.</p>
+        ${depotNote}
         <div class="touch-help">
           <div><b>Drag</b> to look around · <b>Pinch</b> to zoom · <b>Double-tap</b> to look ahead</div>
           <div>Use the buttons along the bottom: <b>View</b>, language, sound, <b>Pause</b> and your <b>📱 Phone</b></div>
@@ -308,6 +314,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
         <div class="ov-badge">${esc(LINE.name)}</div>
         <h1>Metro Driver</h1>
         ${linePicker}
+        ${depotNote}
         <p class="ov-sub">Take the train from <b>${esc(STATIONS[0].name)}</b> to <b>${esc(STATIONS[terminusOf(1)].name)}</b>, change ends and drive it back.
         Stop on the mark at every platform, keep under the speed limits, obey signals and stay on schedule.</p>
         <div class="touch-help">
@@ -956,7 +963,10 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
     if (mode === 'running') {
       if (passenger) autoDrive(g, ato, dt)
+      const wasX = g.x
       update(g, dt)
+      // passing the junction where a depot's ramp leaves the line
+      for (const d of depots) if ((wasX - d.ramp) * (g.x - d.ramp) < 0) say(g, `Passing ${d.name} · ${d.kn}`, 'info')
       handleEvents(g.events)
       g.events.length = 0
       if (g.overspeed) {

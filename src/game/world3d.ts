@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { distToStop, effectiveNotch, leverOf, type Game, type Person } from './engine'
 import { bend, installTrackBend, trackAngle } from './track'
 import { buildFigure, dress, HIP_Y, NOMINAL_HEIGHT, poseHoldRail, poseSit, poseUpright, randomLook, setOpacity, type Figure, type Look } from './people'
-import { CARS, CAR_GAP, CAR_LEN, DOOR_OFFSETS, doorPositions, LIMIT_ZONES, LINE_MAX, PLATFORM_FROM, PLATFORM_TO, STATIONS, LINE, LINES, terminusOf, tunnels, type Dir, type Line } from './data'
+import { CARS, CAR_GAP, CAR_LEN, DOOR_OFFSETS, depotSites, doorPositions, LIMIT_ZONES, LINE_MAX, PLATFORM_FROM, PLATFORM_TO, STATIONS, LINE, LINES, terminusOf, tunnels, type DepotSite, type Dir, type Line } from './data'
 
 // World axes: x = sideways (platforms on the left, x < 0), y = up (rail top = 0), z = -distance along the line.
 // Everything is modelled straight; ./track bends it onto the curving line when drawn.
@@ -1137,6 +1137,8 @@ export class World3D {
   private cullables: { obj: THREE.Object3D; z0: number; z1: number }[] = []
   /** Interchange with the other line: where its viaduct crosses ours, and its train on it */
   private cross: { at: number; line: Line; deckY: number; stationU: number } | null = null
+  /** Depot yards beside the line (right-hand side, beyond the road), each with its ramp */
+  private depots: DepotSite[] = []
   private crossTrain: { model: TrainModel; u: number; v: number; d: 1 | -1; wait: number; dwell: number } | null = null
   private W = 1
   private H = 1
@@ -1234,8 +1236,11 @@ export class World3D {
     this.buildSky()
     this.buildGround()
     this.buildTunnels()
+    // depots only where the line runs above ground: the yard sits on the plain beside it
+    this.depots = depotSites().filter((d) => !this.inTunnel(Math.min(d.ramp, d.from), 300) && !this.inTunnel(Math.max(d.ramp, d.to), 300))
     this.buildViaduct()
     this.buildCity()
+    this.depots.forEach((d) => this.buildDepot(d))
     STATIONS.forEach((st) => this.buildStation(st.x, st.name, st.kn, st.note, st.platforms ?? 2, !!st.underground))
     this.buildSigns()
     this.buildCrossing()
@@ -1582,7 +1587,7 @@ export class World3D {
         let x = LINE_START - 300
         while (x < LINE_END + 300) {
           const w = 8 + rnd() * 14
-          if (!(row === 0 && rnd() < 0.3) && !this.inCrossing(x + w / 2, 18 + w / 2)) {
+          if (!(row === 0 && rnd() < 0.3) && !this.inCrossing(x + w / 2, 18 + w / 2) && !(side > 0 && this.inDepot(x + w / 2, 30 + w / 2))) {
             const d = 10 + rnd() * 10
             const h = row === 0 ? 6 + rnd() * 12 : 12 + rnd() * 34
             const off = (side < 0 ? 30 : 34) + row * 30 + d / 2 + rnd() * 10
@@ -1623,6 +1628,319 @@ export class World3D {
     })
     this.add(trunks, true, false)
     this.add(crowns, true, false)
+  }
+
+  /** Is line position x within pad metres of a depot (its yard or its ramp)? */
+  private inDepot(x: number, pad: number) {
+    return this.depots.some((d) => x > Math.min(d.ramp, d.from) - pad && x < Math.max(d.ramp, d.to) + pad)
+  }
+
+  /**
+   * A depot on the plain to the right of the line: a turnout off the far track, a ramp down over the
+   * road to the yard, a fan of stabling sidings with trains parked on them, a maintenance shed with
+   * the depot's name on it, an office block, floodlights and a boundary wall.
+   */
+  private buildDepot(d: DepotSite) {
+    const M = this.M
+    const rnd = mulberry(Math.round(d.ramp))
+    const group = new THREE.Group()
+    this.root.add(group)
+    const dir = d.ramp < d.from ? 1 : -1 // which way along the line the yard lies from the ramp
+    const sIn = dir > 0 ? d.from : d.to // the end the ramp comes down to
+    const sFar = dir > 0 ? d.to : d.from
+    const Y = GROUND_Y + 0.5 // top of the yard's slab
+    const sLo = Math.min(d.from, d.to)
+    const sHi = Math.max(d.from, d.to)
+    const len = sHi - sLo
+    const mid = (sLo + sHi) / 2
+    const mat = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...extra })
+    const put = <T extends THREE.Object3D>(m: T, cast = true): T => {
+      m.castShadow = cast
+      m.receiveShadow = true
+      group.add(m)
+      return m
+    }
+    const blk = (w: number, h: number, l: number, m: THREE.Material, x: number, y: number, s: number, cast = true) => {
+      const o = put(new THREE.Mesh(new THREE.BoxGeometry(w, h, l, 1, 1, Math.max(1, Math.round(l / 10))), m), cast)
+      o.position.set(x, y, -s)
+      return o
+    }
+    /** A straight run of something from (x0, s0, y0) to (x1, s1, y1): parts are [width, height, material, x offset, y offset] */
+    const run = (x0: number, s0: number, y0: number, x1: number, s1: number, y1: number, parts: [number, number, THREE.Material, number, number][]) => {
+      const dx = x1 - x0
+      const ds = s1 - s0
+      const dy = y1 - y0
+      const H = Math.hypot(dx, ds)
+      const L = Math.hypot(H, dy)
+      const g = new THREE.Group()
+      g.position.set((x0 + x1) / 2, (y0 + y1) / 2, -(s0 + s1) / 2)
+      g.rotation.order = 'YXZ'
+      g.rotation.y = Math.atan2(-dx, ds)
+      g.rotation.x = Math.atan2(dy, H)
+      for (const [w, h, m, ox, oy] of parts) {
+        const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, L, 1, 1, Math.max(1, Math.round(L / 5))), m)
+        o.position.set(ox, oy, 0)
+        o.receiveShadow = true
+        o.castShadow = h > 1
+        g.add(o)
+      }
+      group.add(g)
+      return { L, yaw: g.rotation.y }
+    }
+    const ballast = mat('#7d776e', { roughness: 1 })
+    const asphalt = mat('#4a4d52', { roughness: 0.95 })
+    const lawn = mat('#7fa65a', { roughness: 1 })
+    const TRACK: [number, number, THREE.Material, number, number][] = [
+      [3.2, 0.3, ballast, 0, -0.05],
+      [0.08, 0.16, M.rail, -0.75, 0.25],
+      [0.08, 0.16, M.rail, 0.75, 0.25],
+    ]
+    const DECK: [number, number, THREE.Material, number, number][] = [
+      [5.2, 2.2, M.concrete, 0, -1.1],
+      [2.6, 0.2, M.plinth, 0, 0],
+      [0.08, 0.16, M.rail, -0.75, 0.18],
+      [0.08, 0.16, M.rail, 0.75, 0.18],
+    ]
+    /** Sleepers under every stretch of yard track, gathered into one instanced mesh at the end */
+    const sleepers: { x: number; s: number; yaw: number }[] = []
+    const sleepAlong = (x0: number, s0: number, x1: number, s1: number) => {
+      const L = Math.hypot(x1 - x0, s1 - s0)
+      const yaw = Math.atan2(-(x1 - x0), s1 - s0)
+      for (let u = 0.4; u < L; u += 0.75) sleepers.push({ x: x0 + ((x1 - x0) * u) / L, s: s0 + ((s1 - s0) * u) / L, yaw })
+    }
+
+    // ---- turnout off the far track, then the ramp down over the road into the yard ----
+    const rampX = 12
+    const LEAD_X = 46 // the ramp lands on the first siding; the ladder of points fans out from there
+    run(OTHER_X, d.ramp - dir * 140, 0, rampX, d.ramp, 0, DECK)
+    run(rampX, d.ramp, 0, LEAD_X, sIn, Y, [...DECK, [0.25, 1, M.concrete, -2.48, 0.5], [0.25, 1, M.concrete, 2.48, 0.5]])
+    const span = Math.abs(sIn - d.ramp)
+    for (let u = 20; u < span; u += 28) {
+      const t = u / span
+      const x = rampX + (LEAD_X - rampX) * t
+      const h = Y * t - 2.2 - GROUND_Y
+      if (h > 1.2) {
+        blk(1.8, h, 1.8, M.concrete, x, GROUND_Y + h / 2, d.ramp + dir * u)
+        blk(6, 1, 2.2, M.concreteDark, x, GROUND_Y + h + 0.5, d.ramp + dir * u, false)
+      }
+    }
+
+    // ---- the yard: slab, boundary wall with a coping, an internal road and lawns ----
+    const X0 = 36
+    const X1 = 172
+    blk(X1 - X0, 1, len, mat('#a8a092', { roughness: 1 }), (X0 + X1) / 2, Y - 0.5, mid, false)
+    const wall = mat('#e6dfcf', { roughness: 0.95 })
+    const coping = mat('#b9453b')
+    const wallRun = (x: number, s: number, w: number, l: number) => {
+      blk(w, 2.6, l, wall, x, Y + 1.3, s)
+      blk(w + 0.2, 0.25, l + 0.2, coping, x, Y + 2.7, s, false)
+    }
+    wallRun(X0, mid, 0.4, len)
+    wallRun(X1, mid, 0.4, len)
+    wallRun((X0 + X1) / 2, sFar, X1 - X0, 0.4)
+    wallRun((60 + X1) / 2, sIn, X1 - 60, 0.4) // left open where the ramp comes in
+    blk(8, 0.06, len - 20, asphalt, 82, Y + 0.03, mid, false) // road between the sidings and the shed
+    blk(X1 - 136, 0.06, len - 10, lawn, (136 + X1) / 2, Y + 0.03, mid, false)
+
+    // ---- sidings: a ladder of points, each track branching off the diagonal lead ----
+    const stabling = [46, 53, 60, 67, 74]
+    const shedTracks = [97, 106, 115, 124]
+    const all = [...stabling, ...shedTracks]
+    const lastX = all[all.length - 1]
+    const LEAD = 170 // along the line, from the ramp's foot to the last branch
+    const branchS = (x: number) => sIn + (dir * LEAD * (x - LEAD_X)) / (lastX - LEAD_X)
+    const tFar = sFar - dir * 14
+    run(LEAD_X, sIn, Y, lastX, branchS(lastX), Y, TRACK)
+    sleepAlong(LEAD_X, sIn, lastX, branchS(lastX))
+    // shed: from where the inner tracks run into it, to the back wall
+    const SX0 = 90
+    const SX1 = 131
+    const shedA = sFar - dir * 190
+    const shedB = sFar - dir * 6
+    const shedLen = Math.abs(shedB - shedA)
+    const shedMid = (shedA + shedB) / 2
+    const pit = mat('#26282b', { roughness: 1 })
+    const safety = mat('#f2c230', { roughness: 0.6 })
+    for (const x of all) {
+      const shed = shedTracks.includes(x)
+      // outside the shed: rails on ballast and sleepers; inside: rails on posts over an inspection pit
+      const lo = Math.min(branchS(x), shed ? shedA : tFar)
+      const hi = Math.max(branchS(x), shed ? shedA : tFar)
+      if (hi > lo) {
+        for (const [w, h, m, ox, oy] of TRACK) blk(w, h, hi - lo, m, x + ox, Y + oy, (lo + hi) / 2, false)
+        blk(0.17, 0.07, hi - lo, M.thirdRail, x + 1.45, Y + 0.4, (lo + hi) / 2, false)
+        sleepAlong(x, lo, x, hi)
+      }
+      if (shed) {
+        const pl = shedLen - 6
+        blk(1.3, 0.04, pl, pit, x, Y + 0.02, shedMid, false)
+        for (const sx of [-1.2, 1.2]) blk(0.18, 0.03, pl, safety, x + sx, Y + 0.03, shedMid, false)
+        for (const rx of [-0.75, 0.75]) {
+          blk(0.3, 0.9, pl, M.concreteDark, x + rx, Y + 0.45, shedMid, false)
+          blk(0.08, 0.16, pl, M.rail, x + rx, Y + 0.98, shedMid, false)
+        }
+      }
+      blk(2.4, 1.1, 0.6, M.yellow, x, Y + (shed ? 1.4 : 0.75), tFar + dir * 1.5) // buffer stop
+      blk(0.7, 0.35, 0.1, M.fireRed, x, Y + (shed ? 2.1 : 1.45), tFar + dir * 1.15, false)
+    }
+
+    // ---- maintenance shed: clad walls with a strip of glazing, pitched roof with roof lights ----
+    const clad = mat('#d3d8dd', { metalness: 0.2, roughness: 0.6 })
+    const EAVE = 11
+    for (const x of [SX0, SX1]) {
+      blk(0.4, EAVE - 2.2, shedLen, clad, x, Y + (EAVE - 2.2) / 2, shedMid)
+      blk(0.3, 1.6, shedLen, M.glassWall, x, Y + EAVE - 1.6, shedMid, false)
+      blk(0.6, 0.6, shedLen, M.pink, x, Y + EAVE - 0.3, shedMid, false) // band in the line's colour
+    }
+    blk(SX1 - SX0, EAVE, 0.4, clad, (SX0 + SX1) / 2, Y + EAVE / 2, shedB)
+    // open front: a deep fascia over the bays, posts between them, shutters down on the outer bays
+    blk(SX1 - SX0, 3, 0.6, clad, (SX0 + SX1) / 2, Y + EAVE - 1.5, shedA)
+    const bayEdges = [SX0, 101.5, 110.5, 119.5, SX1]
+    for (const x of bayEdges.slice(1, -1)) blk(0.8, EAVE - 3, 0.8, M.steel, x, Y + (EAVE - 3) / 2, shedA)
+    const shutter = mat('#9aa1a8', { metalness: 0.5, roughness: 0.45 })
+    blk(bayEdges[1] - SX0 - 0.8, EAVE - 3, 0.25, shutter, (SX0 + bayEdges[1]) / 2, Y + (EAVE - 3) / 2, shedA)
+    blk(SX1 - bayEdges[3] - 0.8, (EAVE - 3) / 2, 0.25, shutter, (bayEdges[3] + SX1) / 2, Y + EAVE - 3 - (EAVE - 3) / 4, shedA)
+    const half = (SX1 - SX0) / 2
+    const rise = 3.4
+    const slope = Math.atan2(rise, half)
+    const pitch = Math.hypot(half, rise) + 0.8
+    for (const k of [-1, 1]) {
+      const r = blk(pitch, 0.35, shedLen + 1.5, M.roof, (SX0 + SX1) / 2 + (k * half) / 2, Y + EAVE + rise / 2, shedMid)
+      r.rotation.z = -k * slope
+      const sky = blk(3, 0.4, shedLen - 6, M.glassWall, (SX0 + SX1) / 2 + (k * half) / 2, Y + EAVE + rise / 2 + 0.12, shedMid, false)
+      sky.rotation.z = -k * slope
+    }
+    // inside: rows of lights under the roof, and an overhead crane across the bays
+    for (const x of [101.5, 110.5, 119.5]) blk(0.4, 0.15, shedLen - 10, M.strip, x, Y + EAVE - 0.4, shedMid, false)
+    for (const x of [SX0 + 0.8, SX1 - 0.8]) blk(0.5, 0.6, shedLen - 4, M.steel, x, Y + EAVE - 2.6, shedMid, false)
+    const craneS = shedMid + dir * 30
+    blk(SX1 - SX0 - 1.6, 1.1, 1.2, M.yellow, (SX0 + SX1) / 2, Y + EAVE - 2.1, craneS)
+    blk(2.4, 1.4, 2.4, M.yellow, 108, Y + EAVE - 3.2, craneS)
+    blk(0.06, 4, 0.06, M.railing, 108, Y + EAVE - 5.9, craneS, false)
+    // the name on the side facing the line, and over the bays
+    const signTex = bilingualTex(d.kn, d.name)
+    const img = signTex.image as HTMLCanvasElement
+    const sw = 34
+    const sh = (sw * img.height) / img.width
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6, emissive: '#ffffff', emissiveMap: signTex, emissiveIntensity: 0.25 })
+    const side = put(new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), signMat), false)
+    side.rotation.y = -Math.PI / 2
+    side.position.set(SX0 - 0.35, Y + EAVE - 2.4 - sh / 2, -shedMid)
+    const front = put(new THREE.Mesh(new THREE.PlaneGeometry(sw * 0.6, sh * 0.6), signMat), false)
+    if (dir < 0) front.rotation.y = Math.PI
+    front.position.set((SX0 + SX1) / 2, Y + EAVE + 2.2, -(shedA - dir * 0.45))
+
+    // ---- name arch over the track where the ramp lands ----
+    const archS = sIn + dir * 12
+    for (const x of [LEAD_X - 3.2, LEAD_X + 3.2]) blk(0.6, 7, 0.6, M.steel, x, Y + 3.5, archS)
+    blk(7.6, 0.6, 0.6, M.steel, LEAD_X, Y + 7.2, archS)
+    const arch = put(new THREE.Mesh(new THREE.PlaneGeometry(7, (7 * img.height) / img.width), signMat), false)
+    if (dir < 0) arch.rotation.y = Math.PI
+    arch.position.set(LEAD_X, Y + 7.5 + (3.5 * img.height) / img.width, -(archS - dir * 0.35))
+
+    // ---- automatic train wash on the first siding, just past the arch ----
+    const washS = sIn + dir * 60
+    const brush = mat('#2f7fd1', { roughness: 0.8 })
+    for (const ds of [-9, 9]) {
+      for (const sx of [-3.2, 3.2]) blk(0.5, 6, 0.5, M.post, LEAD_X + sx, Y + 3, washS + ds)
+      blk(7, 0.5, 0.6, M.post, LEAD_X, Y + 6, washS + ds)
+    }
+    blk(7.6, 0.3, 20, M.roof, LEAD_X, Y + 6.4, washS)
+    for (const ds of [-4, 4]) {
+      for (const sx of [-2.1, 2.1]) {
+        const b = put(new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 4, 12), brush), false)
+        b.position.set(LEAD_X + sx, Y + 2.6, -(washS + ds))
+      }
+    }
+
+    // ---- office block, floodlight masts ----
+    const office = mat('#efe6d6', { roughness: 0.85 })
+    const officeS = sIn + dir * 160
+    blk(16, 12, 46, office, 154, Y + 6, officeS)
+    blk(16.4, 0.8, 46.4, M.pink, 154, Y + 12.4, officeS, false)
+    for (let f = 0; f < 3; f++) blk(0.2, 1.4, 42, M.glass, 145.9, Y + 2.4 + f * 3.6, officeS, false)
+    for (let k = 0; k < 4; k++) {
+      const s = sLo + 40 + (k * (len - 80)) / 3
+      const x = k % 2 ? 87 : 40
+      blk(0.5, 26, 0.5, M.post, x, Y + 13, s)
+      blk(3.4, 1, 1.4, M.lamp, x, Y + 26.4, s, false)
+    }
+
+    // ---- trees along the walls, and the town beyond the far wall ----
+    const trees: { x: number; s: number; k: number }[] = []
+    for (let s = sLo + 6; s < sHi - 6; s += 9 + rnd() * 6) trees.push({ x: X1 - 4 - rnd() * 2, s, k: 0.8 + rnd() * 0.6 })
+    for (let s = sLo + 10; s < sHi - 10; s += 14 + rnd() * 8) trees.push({ x: X0 - 4, s, k: 0.7 + rnd() * 0.5 })
+    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.28, 1, 6).translate(0, 0.5, 0), mat('#6b4f3a'), trees.length)
+    const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), mat('#ffffff', { flatShading: true }), trees.length)
+    const m4 = new THREE.Matrix4()
+    const col = new THREE.Color()
+    const greens = ['#5f9a4c', '#4f8a43', '#6fae55', '#3f7a3a', '#78a957']
+    trees.forEach((t, i) => {
+      const h = 3.2 * t.k
+      const c = 2.6 * t.k
+      trunks.setMatrixAt(i, m4.makeScale(1, h, 1).setPosition(t.x, Y, -t.s))
+      crowns.setMatrixAt(i, m4.makeScale(c, c * 0.85, c).setPosition(t.x, Y + h + c * 0.5, -t.s))
+      crowns.setColorAt(i, col.set(greens[Math.floor(rnd() * greens.length)]))
+    })
+    put(trunks)
+    put(crowns, true)
+    const houses: { x: number; s: number; w: number; h: number; d: number }[] = []
+    for (const row of [0, 1]) {
+      for (let s = sLo - 60; s < sHi + 60; ) {
+        const w = 8 + rnd() * 12
+        const dd = 9 + rnd() * 9
+        houses.push({ x: X1 + 8 + row * 24 + dd / 2 + rnd() * 3, s: s + w / 2, w, h: 5 + rnd() * (row ? 22 : 10), d: dd })
+        s += w + 2 + rnd() * 4
+      }
+    }
+    const town = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat('#ffffff', { roughness: 0.85 }), houses.length)
+    const palette = ['#e6d6c3', '#cfd8df', '#ead9cf', '#d8d2bd', '#c9d6cf', '#efe3d0', '#d9c2b0', '#f0e9dc']
+    houses.forEach((h, i) => {
+      town.setMatrixAt(i, m4.makeScale(h.d, h.h, h.w * 0.92).setPosition(h.x, GROUND_Y, -h.s))
+      town.setColorAt(i, col.set(palette[Math.floor(rnd() * palette.length)]))
+    })
+    put(town, false)
+
+    // sleepers, all in one go
+    const sl = new THREE.InstancedMesh(new THREE.BoxGeometry(2.5, 0.14, 0.26), mat('#9a968e'), sleepers.length)
+    const q = new THREE.Quaternion()
+    const v = new THREE.Vector3()
+    const one = new THREE.Vector3(1, 1, 1)
+    sleepers.forEach((p, i) => sl.setMatrixAt(i, m4.compose(v.set(p.x, Y + 0.14, -p.s), q.setFromAxisAngle(UP, p.yaw), one)))
+    put(sl, false)
+
+    // ---- trains: two out on the sidings, one over the pit in the shed ----
+    const park = (x: number, frontS: number, y = Y + 0.25) => {
+      const t = this.buildTrain(500 + Math.round(frontS) + x, d.kn)
+      this.root.remove(t.group)
+      group.add(t.group)
+      // a train's cars trail back (to lower distance) from its front
+      t.group.position.set(x, y - 0.25, -frontS)
+      this.setLamps(t, true, false)
+    }
+    const end = Math.max(branchS(stabling[4]), tFar) - 8
+    park(stabling[0], end)
+    park(stabling[3], end - 160)
+    park(shedTracks[1], Math.max(shedA, shedB) - 12, Y + 0.98)
+
+    // ---- the depot staff, in orange vests and white helmets ----
+    const crew: [number, number, number][] = [
+      [shedTracks[0] + 2.2, Math.max(shedA, shedB) - 30, -Math.PI / 2],
+      [shedTracks[2] - 2, shedA - dir * 6, dir > 0 ? Math.PI : 0],
+      [shedTracks[2] + 1.8, shedA - dir * 8, dir > 0 ? Math.PI * 0.8 : 0.2],
+      [stabling[0] + 2.4, end - 40, Math.PI / 2],
+      [82, washS + dir * 30, dir > 0 ? 0 : Math.PI],
+    ]
+    for (const [x, s, yaw] of crew) {
+      const f = buildFigure()
+      const look = randomLook(rnd, '#f26a1b')
+      Object.assign(look, { outfit: 'shirt', hairStyle: 'cap', accent: '#f4f4f2', bag: 'none', phone: false, bottom: '#2c3440' })
+      dress(f, look)
+      poseUpright(f, rnd() * 10)
+      f.root.position.set(x, Y, -s)
+      f.root.rotation.y = yaw
+      put(f.root)
+    }
   }
 
   /** Is line position x within pad metres of the other line's viaduct? */
