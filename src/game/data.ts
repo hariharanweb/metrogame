@@ -1,12 +1,14 @@
+import { CITIES, type City, type CityInfo } from './cities'
+
 export interface Station {
   name: string
-  /** Tamil name, as on the in-train and platform boards */
-  ta: string
+  /** Name in the city's own language (Kannada, Tamil), as on the in-train and platform boards */
+  local: string
   /** Where the front of the train should stop, in metres along the line */
   x: number
   note?: string
-  /** The note in Tamil, for the announcements */
-  taNote?: string
+  /** The note in the city's language, for the announcements */
+  localNote?: string
   /** Platforms at the station (default 2: one each way). Ours is always platform 1. */
   platforms?: number
   /** Station box below the street, reached through a tunnel */
@@ -31,11 +33,11 @@ export type Dir = 1 | -1
 export const terminusOf = (dir: Dir) => (dir > 0 ? LAST : 0)
 export const originOf = (dir: Dir) => (dir > 0 ? 0 : LAST)
 
-// Train: 4 coaches (91 m), as CMRL runs them
-export const CARS = 4
+// Train: 6 coaches (137 m) in Bengaluru, 4 (91 m) in Chennai; set with the line (setLine)
+export let CARS = 6
 export const CAR_LEN = 22
 export const CAR_GAP = 1
-export const TRAIN_LEN = CARS * CAR_LEN + (CARS - 1) * CAR_GAP
+export let TRAIN_LEN = CARS * CAR_LEN + (CARS - 1) * CAR_GAP
 export const DOOR_OFFSETS = [3.2, 8.6, 13.6, 18.6] // door centres, metres from a car's rear end
 
 /** Platform extent relative to a station's stop mark */
@@ -77,7 +79,9 @@ export interface Curve {
 
 // ---------------------------------------------------------------- the lines
 
-export type LineId = 'blue' | 'green' | 'purple' | 'orange' | 'red'
+export type BlrLineId = 'purple' | 'green' | 'yellow' | 'pink' | 'blue' | 'orange' | 'red' | 'grey' | 'black'
+export type ChnLineId = 'chn-blue' | 'chn-green' | 'chn-purple' | 'chn-orange' | 'chn-red'
+export type LineId = BlrLineId | ChnLineId
 
 /** CMRL's royal blue: the cab ends and the stripes along every train */
 export const CMRL_BLUE = '#1e4fc8'
@@ -85,7 +89,7 @@ export const CMRL_BLUE = '#1e4fc8'
 /** A train depot beside the line: stabling sidings and a maintenance shed, joined to the line by a ramp */
 export interface Depot {
   name: string
-  ta: string
+  local: string
   /** The station it lies next to */
   near: string
 }
@@ -106,10 +110,11 @@ export const DEPOT_RAMP = 320
 export interface Line {
   id: LineId
   name: string
-  ta: string
+  local: string
+  city: City
   /** Line colour (route maps, boards, the cab-end emblem) */
   accent: string
-  /** Colour of the cab ends and stripes along the trains */
+  /** Colour of the bands along the trains (Chennai: CMRL blue on every line) */
   livery: string
   /** Light tint for the passenger display's station board */
   soft: string
@@ -137,7 +142,7 @@ function rng(seed: number) {
   }
 }
 
-/** [English name, Tamil name, 1 if underground] */
+/** [English name, local-language name, 1 if underground] */
 type Stop = [string, string, 1?]
 
 /**
@@ -149,9 +154,9 @@ function stops(list: Stop[], total: number, seed: number): Station[] {
   const w = list.slice(1).map(() => 0.7 + rnd() * 0.6)
   const sum = w.reduce((a, b) => a + b, 0)
   let x = 0
-  return list.map(([name, ta, u], i) => {
+  return list.map(([name, local, u], i) => {
     if (i) x += Math.round(((w[i - 1] / sum) * total) / 10) * 10
-    return { name, ta, x, ...(u ? { underground: true } : {}) }
+    return { name, local, x, ...(u ? { underground: true } : {}) }
   })
 }
 
@@ -188,9 +193,417 @@ function autoRoute(st: Station[], seed: number, from = -Infinity) {
 }
 
 /** A line traced automatically: stations spread over its length, bends and signals generated */
-function line(id: LineId, name: string, ta: string, colours: Pick<Line, 'accent' | 'livery' | 'soft' | 'ink'>, list: Stop[], total: number, seed: number): Line {
+/** A line as written down here; its city is filled in when the two cities' lines are put together */
+type LineDef = Omit<Line, 'city'>
+
+function line(id: LineId, name: string, local: string, colours: Pick<Line, 'accent' | 'livery' | 'soft' | 'ink'>, list: Stop[], total: number, seed: number): LineDef {
   const stations = stops(list, total, seed)
-  return { id, name, ta, ...colours, stations, ...autoRoute(stations, seed + 1), depots: [] }
+  return { id, name, local, ...colours, stations, ...autoRoute(stations, seed + 1), depots: [] }
+}
+
+// Station lists follow the Bengaluru Urban Rail map; which stations are underground follows the
+// line articles on Wikipedia (Purple: Cubbon Park to City Railway Station; Green: Majestic to
+// K.R. Market; Pink: Dairy Circle to Nagawara; Red: Mekhri Circle to Koramangala 2nd Block; Blue:
+// the airport terminals). Yellow, Orange and Grey are elevated throughout.
+const U = 1 as const
+
+// Pink Line north of S.G. Palya: underground from Dairy Circle to Nagawara (21.25 km in all)
+const PINK_NORTH: Station[] = (
+  [
+    ['Dairy Circle', 'ಡೈರಿ ವೃತ್ತ', 7500],
+    ['Lakkasandra', 'ಲಕ್ಕಸಂದ್ರ', 8700],
+    ['Langford Town', 'ಲ್ಯಾಂಗ್‌ಫೋರ್ಡ್ ಟೌನ್', 11150],
+    ['National Military School', 'ರಾಷ್ಟ್ರೀಯ ಮಿಲಿಟರಿ ಶಾಲೆ', 12050],
+    ['MG Road', 'ಮಹಾತ್ಮ ಗಾಂಧಿ ರಸ್ತೆ', 12950],
+    ['Shivajinagar', 'ಶಿವಾಜಿನಗರ', 13910],
+    ['Cantonment', 'ಕಂಟೋನ್ಮೆಂಟ್', 14960],
+    ['Pottery Town', 'ಪಾಟರಿ ಟೌನ್', 15860],
+    ['Tannery Road', 'ಟ್ಯಾನರಿ ರಸ್ತೆ', 16790],
+    ['Venkateshpura', 'ವೆಂಕಟೇಶಪುರ', 18290],
+    ['Kadugundanahalli', 'ಕಾಡುಗುಂಡನಹಳ್ಳಿ', 19890],
+    ['Nagawara', 'ನಾಗವಾರ', 21380],
+  ] as const
+).map(([name, local, x]) => ({ name, local, x, underground: true }))
+
+const PINK_STATIONS: Station[] = [
+  { name: 'Kalena Agrahara', local: 'ಕಾಳೇನ ಅಗ್ರಹಾರ', x: 0, platforms: 3 }, // terminus: side platform + island
+  { name: 'Hulimaavu', local: 'ಹುಳಿಮಾವು', x: 1000 },
+  { name: 'Bilekahalli - I.I.M.B', local: 'ಬಿಳೇಕಹಳ್ಳಿ - ಐಐಎಂಬಿ', x: 2600 },
+  { name: 'N.S.Palya - J.P.Nagar 4th Phase', local: 'ಎನ್.ಎಸ್.ಪಾಳ್ಯ - ಜೆ.ಪಿ.ನಗರ 4ನೇ ಹಂತ', x: 4050 },
+  { name: 'Jayadeva Hospital', local: 'ಜಯದೇವ ಆಸ್ಪತ್ರೆ', x: 4770 },
+  { name: 'S.G.Palya (Suddagunte Palya)', local: 'ಸುದ್ದಗುಂಟೆ ಪಾಳ್ಯ', x: 6070 },
+  ...PINK_NORTH,
+]
+const PINK_NORTH_ROUTE = autoRoute(PINK_STATIONS, 404, 6100)
+
+const BLR_LINES: Record<BlrLineId, LineDef> = {
+  // Purple Line, Whitefield (Kadugodi) → Challaghatta: 37 stations, 43.5 km
+  purple: line(
+    'purple',
+    'Purple Line',
+    'ನೇರಳೆ ಮಾರ್ಗ',
+    { accent: '#8b3fa3', livery: '#8b3fa3', soft: '#d9b6e6', ink: '#ffffff' },
+    [
+      ['Whitefield (Kadugodi)', 'ವೈಟ್‌ಫೀಲ್ಡ್ (ಕಾಡುಗೋಡಿ)'],
+      ['Hope Farm Channasandra', 'ಹೋಪ್ ಫಾರ್ಮ್ ಚನ್ನಸಂದ್ರ'],
+      ['Kadugodi Tree Park', 'ಕಾಡುಗೋಡಿ ಟ್ರೀ ಪಾರ್ಕ್'],
+      ['Pattandur Agrahara', 'ಪಟ್ಟಂದೂರು ಅಗ್ರಹಾರ'],
+      ['Sri Sathya Sai Hospital', 'ಶ್ರೀ ಸತ್ಯ ಸಾಯಿ ಆಸ್ಪತ್ರೆ'],
+      ['Nallurhalli', 'ನಲ್ಲೂರಹಳ್ಳಿ'],
+      ['Kundalahalli', 'ಕುಂದಲಹಳ್ಳಿ'],
+      ['Seetharampalya', 'ಸೀತಾರಾಮಪಾಳ್ಯ'],
+      ['Hoodi', 'ಹೂಡಿ'],
+      ['Garudacharpalya', 'ಗರುಡಾಚಾರಪಾಳ್ಯ'],
+      ['Singayyanapalya', 'ಸಿಂಗಯ್ಯನಪಾಳ್ಯ'],
+      ['KR Pura', 'ಕೆ.ಆರ್.ಪುರ'],
+      ['Benniganahalli', 'ಬೆನ್ನಿಗಾನಹಳ್ಳಿ'],
+      ['Baiyappanahalli', 'ಬೈಯಪ್ಪನಹಳ್ಳಿ'],
+      ['Swami Vivekananda Road', 'ಸ್ವಾಮಿ ವಿವೇಕಾನಂದ ರಸ್ತೆ'],
+      ['Indiranagar', 'ಇಂದಿರಾನಗರ'],
+      ['Halasuru', 'ಹಲಸೂರು'],
+      ['Trinity', 'ಟ್ರಿನಿಟಿ'],
+      ['MG Road', 'ಮಹಾತ್ಮ ಗಾಂಧಿ ರಸ್ತೆ'],
+      ['Cubbon Park', 'ಕಬ್ಬನ್ ಉದ್ಯಾನವನ', U],
+      ['Vidhana Soudha', 'ವಿಧಾನ ಸೌಧ', U],
+      ['Central College', 'ಸೆಂಟ್ರಲ್ ಕಾಲೇಜು', U],
+      ['Majestic', 'ಮೆಜೆಸ್ಟಿಕ್', U],
+      ['City Railway Station', 'ನಗರ ರೈಲು ನಿಲ್ದಾಣ', U],
+      ['Magadi Road', 'ಮಾಗಡಿ ರಸ್ತೆ'],
+      ['Hosahalli', 'ಹೊಸಹಳ್ಳಿ'],
+      ['Vijayanagar', 'ವಿಜಯನಗರ'],
+      ['Attiguppe', 'ಅತ್ತಿಗುಪ್ಪೆ'],
+      ['Deepanjali Nagar', 'ದೀಪಾಂಜಲಿ ನಗರ'],
+      ['Mysuru Road', 'ಮೈಸೂರು ರಸ್ತೆ'],
+      ['Pantharapalya - Nayandahalli', 'ಪಂತರಪಾಳ್ಯ - ನಾಯಂಡಹಳ್ಳಿ'],
+      ['Rajarajeshwari Nagar', 'ರಾಜರಾಜೇಶ್ವರಿ ನಗರ'],
+      ['Jnanabharathi', 'ಜ್ಞಾನಭಾರತಿ'],
+      ['Pattanagere', 'ಪಟ್ಟಣಗೆರೆ'],
+      ['Kengeri Bus Terminal', 'ಕೆಂಗೇರಿ ಬಸ್ ನಿಲ್ದಾಣ'],
+      ['Kengeri', 'ಕೆಂಗೇರಿ'],
+      ['Challaghatta', 'ಚಲ್ಲಘಟ್ಟ'],
+    ],
+    43500,
+    101,
+  ),
+
+  // Green Line, Madavara → Silk Institute: 32 stations, 33.5 km
+  green: line(
+    'green',
+    'Green Line',
+    'ಹಸಿರು ಮಾರ್ಗ',
+    { accent: '#2f9e4b', livery: '#3aae55', soft: '#a9dfb5', ink: '#ffffff' },
+    [
+      ['Madavara', 'ಮಾದಾವರ'],
+      ['Chikkabidarakallu', 'ಚಿಕ್ಕಬಿದರಕಲ್ಲು'],
+      ['Manjunath Nagar', 'ಮಂಜುನಾಥನಗರ'],
+      ['Nagasandra', 'ನಾಗಸಂದ್ರ'],
+      ['Dasarahalli', 'ದಾಸರಹಳ್ಳಿ'],
+      ['Jalahalli', 'ಜಾಲಹಳ್ಳಿ'],
+      ['Peenya Industry', 'ಪೀಣ್ಯ ಇಂಡಸ್ಟ್ರಿ'],
+      ['Peenya', 'ಪೀಣ್ಯ'],
+      ['Goraguntepalya', 'ಗೊರಗುಂಟೆಪಾಳ್ಯ'],
+      ['Yeshwanthpur', 'ಯಶವಂತಪುರ'],
+      ['Sandal Soap Factory', 'ಸ್ಯಾಂಡಲ್ ಸೋಪ್ ಫ್ಯಾಕ್ಟರಿ'],
+      ['Mahalakshmi', 'ಮಹಾಲಕ್ಷ್ಮಿ'],
+      ['Rajajinagar', 'ರಾಜಾಜಿನಗರ'],
+      ['Kuvempu Road', 'ಕುವೆಂಪು ರಸ್ತೆ'],
+      ['Srirampura', 'ಶ್ರೀರಾಮಪುರ'],
+      ['Sampige Road', 'ಸಂಪಿಗೆ ರಸ್ತೆ'],
+      ['Majestic', 'ಮೆಜೆಸ್ಟಿಕ್', U],
+      ['Chickpete', 'ಚಿಕ್ಕಪೇಟೆ', U],
+      ['KR Market', 'ಕೃಷ್ಣರಾಜೇಂದ್ರ ಮಾರುಕಟ್ಟೆ', U],
+      ['National College', 'ನ್ಯಾಷನಲ್ ಕಾಲೇಜು'],
+      ['Lalbagh', 'ಲಾಲ್‌ಬಾಗ್'],
+      ['South End Circle', 'ಸೌತ್ ಎಂಡ್ ವೃತ್ತ'],
+      ['Jayanagar', 'ಜಯನಗರ'],
+      ['R.V. Road', 'ಆರ್.ವಿ. ರಸ್ತೆ'],
+      ['Banashankari', 'ಬನಶಂಕರಿ'],
+      ['JP Nagar', 'ಜೆ.ಪಿ.ನಗರ'],
+      ['Yelachenahalli', 'ಯಲಚೇನಹಳ್ಳಿ'],
+      ['Konanakunte Cross', 'ಕೋಣನಕುಂಟೆ ಕ್ರಾಸ್'],
+      ['Doddakallasandra', 'ದೊಡ್ಡಕಲ್ಲಸಂದ್ರ'],
+      ['Vajarahalli', 'ವಜ್ರಹಳ್ಳಿ'],
+      ['Thalaghattapura', 'ತಲಘಟ್ಟಪುರ'],
+      ['Silk Institute', 'ರೇಷ್ಮೆ ಸಂಸ್ಥೆ'],
+    ],
+    33500,
+    202,
+  ),
+
+  // Yellow Line (elevated), R.V. Road → Bommasandra: 16 stations, about 19 km. Spacing and bends
+  // follow the line map: west to east past Jayadeva to Silk Board, then south-east down
+  // Hosur Road through Electronic City.
+  yellow: {
+    id: 'yellow',
+    name: 'Yellow Line',
+    local: 'ಹಳದಿ ಮಾರ್ಗ',
+    accent: '#e0a800',
+    livery: '#f2c40c',
+    soft: '#ffe27a',
+    ink: '#2a2000',
+    stations: [
+      { name: 'R.V. Road', local: 'ಆರ್.ವಿ. ರಸ್ತೆ', x: 0 },
+      { name: 'Ragigudda', local: 'ರಾಗಿಗುಡ್ಡ', x: 1160 },
+      { name: 'Jayadeva Hospital', local: 'ಜಯದೇವ ಆಸ್ಪತ್ರೆ', x: 2500 },
+      { name: 'BTM Layout', local: 'ಬಿಟಿಎಂ ಲೇಔಟ್', x: 3580 },
+      { name: 'Central Silk Board', local: 'ಕೇಂದ್ರ ರೇಷ್ಮೆ ಮಂಡಳಿ', x: 4920 },
+      { name: 'Bommanahalli', local: 'ಬೊಮ್ಮನಹಳ್ಳಿ', x: 5890 },
+      { name: 'Hongasandra', local: 'ಹೊಂಗಸಂದ್ರ', x: 7160 },
+      { name: 'Kudlu Gate', local: 'ಕೂಡ್ಲು ಗೇಟ್', x: 8820 },
+      { name: 'Singasandra', local: 'ಸಿಂಗಸಂದ್ರ', x: 10100 },
+      { name: 'Hosa Road', local: 'ಹೊಸ ರಸ್ತೆ', x: 11560 },
+      { name: 'Beratena Agrahara', local: 'ಬೆರಟೇನ ಅಗ್ರಹಾರ', x: 12670 },
+      { name: 'Electronic City', local: 'ಎಲೆಕ್ಟ್ರಾನಿಕ್ ಸಿಟಿ', x: 13260 },
+      { name: 'Konappana Agrahara', local: 'ಕೋನಪ್ಪನ ಅಗ್ರಹಾರ', x: 13860 },
+      { name: 'Huskur Road', local: 'ಹುಸ್ಕೂರು ರಸ್ತೆ', x: 16440 },
+      { name: 'Hebbagodi', local: 'ಹೆಬ್ಬಗೋಡಿ', x: 17760 },
+      { name: 'Bommasandra', local: 'ಬೊಮ್ಮಸಂದ್ರ', x: 19150 },
+    ],
+    limits: [
+      { from: 300, to: 900, kmh: 50 }, // swinging east towards Ragigudda
+      { from: 5050, to: 5600, kmh: 45 }, // the sharp turn south at Silk Board
+      { from: 16600, to: 17300, kmh: 65 }, // bend past Huskur Road
+    ],
+    signalsUp: [2000, 8000, 12000, 15000, 18300],
+    signalsDown: [17000, 14800, 10800, 6500, 3000],
+    depots: [],
+    curves: [
+      { from: 300, to: 900, deg: 28 },
+      { from: 5050, to: 5600, deg: -45 },
+      { from: 6100, to: 6900, deg: -13 },
+      { from: 16600, to: 17300, deg: -15 },
+      { from: 18000, to: 18600, deg: 10 },
+    ],
+  },
+
+  // Pink Line, Kalena Agrahara → Nagawara: elevated up Bannerghatta Road to S.G. Palya (traced
+  // from the map of the stretch), then underground from Dairy Circle to Nagawara.
+  pink: {
+    id: 'pink',
+    name: 'Pink Line',
+    local: 'ಗುಲಾಬಿ ಮಾರ್ಗ',
+    accent: '#e5428c',
+    livery: '#e2728f',
+    soft: '#f2a7c8',
+    ink: '#ffffff',
+    stations: PINK_STATIONS,
+    limits: [
+      { from: 1500, to: 1900, kmh: 65 }, // curve past Hulimaavu
+      { from: 4300, to: 4600, kmh: 50 }, // over the Jayadeva interchange structure
+      { from: 5750, to: 5960, kmh: 40 }, // crossover approaching S.G. Palya
+      ...PINK_NORTH_ROUTE.limits,
+    ],
+    signalsUp: [2150, 4500, 5600, ...PINK_NORTH_ROUTE.signalsUp],
+    signalsDown: [...PINK_NORTH_ROUTE.signalsDown, 5000, 3300, 1600],
+    // traced from the map (Bannerghatta Road)
+    curves: [
+      { from: 250, to: 650, deg: 9 },
+      { from: 1500, to: 1900, deg: -14 },
+      { from: 2900, to: 3400, deg: 8 },
+      { from: 4300, to: 4600, deg: 12 },
+      { from: 5150, to: 5650, deg: -10 },
+      ...PINK_NORTH_ROUTE.curves,
+    ],
+    depots: [],
+  },
+
+  // Blue Line (elevated), Central Silk Board → KIAL Terminals: 29 stations, 58 km; the airport
+  // terminal station is underground.
+  blue: line(
+    'blue',
+    'Blue Line',
+    'ನೀಲಿ ಮಾರ್ಗ',
+    { accent: '#1f9ad6', livery: '#2aa6e0', soft: '#a8daf2', ink: '#ffffff' },
+    [
+      ['Central Silk Board', 'ಕೇಂದ್ರ ರೇಷ್ಮೆ ಮಂಡಳಿ'],
+      ['HSR Layout', 'ಎಚ್‌ಎಸ್‌ಆರ್ ಲೇಔಟ್'],
+      ['Agara', 'ಅಗರ'],
+      ['Ibblur', 'ಇಬ್ಬಲೂರು'],
+      ['Bellandur', 'ಬೆಳ್ಳಂದೂರು'],
+      ['Kadubeesanahalli', 'ಕಾಡುಬೀಸನಹಳ್ಳಿ'],
+      ['Kodibeesanahalli', 'ಕೋಡಿಬೀಸನಹಳ್ಳಿ'],
+      ['Marathahalli', 'ಮಾರತಹಳ್ಳಿ'],
+      ['ISRO', 'ಇಸ್ರೋ'],
+      ['Doddanekundi', 'ದೊಡ್ಡನೆಕ್ಕುಂದಿ'],
+      ['DRDO Sports Complex', 'ಡಿಆರ್‌ಡಿಒ ಕ್ರೀಡಾ ಸಂಕೀರ್ಣ'],
+      ['Saraswathi Nagar', 'ಸರಸ್ವತಿ ನಗರ'],
+      ['KR Pura', 'ಕೆ.ಆರ್.ಪುರ'],
+      ['Kasturi Nagar', 'ಕಸ್ತೂರಿ ನಗರ'],
+      ['Horamavu', 'ಹೊರಮಾವು'],
+      ['HRBR Layout', 'ಎಚ್‌ಆರ್‌ಬಿಆರ್ ಲೇಔಟ್'],
+      ['Kalyan Nagar', 'ಕಲ್ಯಾಣ ನಗರ'],
+      ['HBR Layout', 'ಎಚ್‌ಬಿಆರ್ ಲೇಔಟ್'],
+      ['Nagawara', 'ನಾಗವಾರ'],
+      ['Veerannapalya', 'ವೀರಣ್ಣಪಾಳ್ಯ'],
+      ['Kempapura', 'ಕೆಂಪಾಪುರ'],
+      ['Hebbal', 'ಹೆಬ್ಬಾಳ'],
+      ['Kodigehalli', 'ಕೊಡಿಗೇಹಳ್ಳಿ'],
+      ['Jakkur Cross', 'ಜಕ್ಕೂರು ಕ್ರಾಸ್'],
+      ['Yelahanka', 'ಯಲಹಂಕ'],
+      ['Bagalur Cross', 'ಬಾಗಲೂರು ಕ್ರಾಸ್'],
+      ['Doddajala', 'ದೊಡ್ಡಜಾಲ'],
+      ['Airport City', 'ಏರ್‌ಪೋರ್ಟ್ ಸಿಟಿ'],
+      ['KIAL Terminals', 'ಕೆಐಎಎಲ್ ಟರ್ಮಿನಲ್‌ಗಳು', U],
+    ],
+    58000,
+    505,
+  ),
+
+  // Orange Line (elevated, Phase 3), Kempapura → J.P. Nagar 4th Phase round the Outer Ring
+  // Road: 22 stations, 32 km
+  orange: line(
+    'orange',
+    'Orange Line',
+    'ಕಿತ್ತಳೆ ಮಾರ್ಗ',
+    { accent: '#f08a1c', livery: '#f39a35', soft: '#fbcf9c', ink: '#2a1600' },
+    [
+      ['Kempapura', 'ಕೆಂಪಾಪುರ'],
+      ['Hebbal', 'ಹೆಬ್ಬಾಳ'],
+      ['Nagashettyhalli', 'ನಾಗಶೆಟ್ಟಿಹಳ್ಳಿ'],
+      ['BEL Circle', 'ಬಿಇಎಲ್ ವೃತ್ತ'],
+      ['Muthyala Nagar', 'ಮುತ್ಯಾಲ ನಗರ'],
+      ['Peenya', 'ಪೀಣ್ಯ'],
+      ['Kanteerava Nagar', 'ಕಂಠೀರವ ನಗರ'],
+      ['Freedom Fighters Colony', 'ಸ್ವಾತಂತ್ರ್ಯ ಹೋರಾಟಗಾರರ ಕಾಲೋನಿ'],
+      ['Prem Nagar', 'ಪ್ರೇಮ್ ನಗರ'],
+      ['Sumanahalli Cross', 'ಸುಮನಹಳ್ಳಿ ಕ್ರಾಸ್'],
+      ['Nagarbhavi BDA Complex', 'ನಾಗರಭಾವಿ ಬಿಡಿಎ ಸಂಕೀರ್ಣ'],
+      ['Papireddy Palya', 'ಪಾಪಿರೆಡ್ಡಿಪಾಳ್ಯ'],
+      ['Vinayaka Layout', 'ವಿನಾಯಕ ಲೇಔಟ್'],
+      ['Nagarbhavi Circle', 'ನಾಗರಭಾವಿ ವೃತ್ತ'],
+      ['Mysuru Road', 'ಮೈಸೂರು ರಸ್ತೆ'],
+      ['Dwaraka Nagar', 'ದ್ವಾರಕಾ ನಗರ'],
+      ['Hosakerehalli', 'ಹೊಸಕೆರೆಹಳ್ಳಿ'],
+      ['Kamakya Bus Depot', 'ಕಾಮಾಕ್ಯ ಬಸ್ ಡಿಪೋ'],
+      ['Kadirenahalli', 'ಕದಿರೇನಹಳ್ಳಿ'],
+      ['JP Nagar', 'ಜೆ.ಪಿ.ನಗರ'],
+      ['JP Nagar 5th Phase', 'ಜೆ.ಪಿ.ನಗರ 5ನೇ ಹಂತ'],
+      ['N.S.Palya - J.P.Nagar 4th Phase', 'ಎನ್.ಎಸ್.ಪಾಳ್ಯ - ಜೆ.ಪಿ.ನಗರ 4ನೇ ಹಂತ'],
+    ],
+    32150,
+    606,
+  ),
+
+  // Red Line (Phase 3A), Hebbal → Sarjapura: 27 stations, 37 km; underground through the middle
+  // of the city from Mekhri Circle to Koramangala 2nd Block
+  red: line(
+    'red',
+    'Red Line',
+    'ಕೆಂಪು ಮಾರ್ಗ',
+    { accent: '#d8312c', livery: '#e04440', soft: '#f3aaa6', ink: '#ffffff' },
+    [
+      ['Hebbal', 'ಹೆಬ್ಬಾಳ'],
+      ['Ganganagar', 'ಗಂಗಾನಗರ'],
+      ['Mekhri Circle', 'ಮೇಖ್ರಿ ವೃತ್ತ', U],
+      ['Palace Guttahalli', 'ಅರಮನೆ ಗುಟ್ಟಹಳ್ಳಿ', U],
+      ['Golf Course', 'ಗಾಲ್ಫ್ ಕೋರ್ಸ್', U],
+      ['Basaveshwara Circle', 'ಬಸವೇಶ್ವರ ವೃತ್ತ', U],
+      ['KR Circle', 'ಕೆ.ಆರ್. ವೃತ್ತ', U],
+      ['Town Hall', 'ಪುರಭವನ', U],
+      ['Shanthinagar', 'ಶಾಂತಿನಗರ', U],
+      ['NIMHANS', 'ನಿಮ್ಹಾನ್ಸ್', U],
+      ['Dairy Circle', 'ಡೈರಿ ವೃತ್ತ', U],
+      ['Koramangala 2nd Block', 'ಕೋರಮಂಗಲ 2ನೇ ಬ್ಲಾಕ್', U],
+      ['Koramangala 3rd Block', 'ಕೋರಮಂಗಲ 3ನೇ ಬ್ಲಾಕ್'],
+      ['Jakkasandra', 'ಜಕ್ಕಸಂದ್ರ'],
+      ['Agara', 'ಅಗರ'],
+      ['Ibblur', 'ಇಬ್ಬಲೂರು'],
+      ['Bellandur Gate', 'ಬೆಳ್ಳಂದೂರು ಗೇಟ್'],
+      ['Kaikondrahalli', 'ಕೈಕೊಂಡ್ರಹಳ್ಳಿ'],
+      ['Doddakannelli', 'ದೊಡ್ಡಕನ್ನೆಲ್ಲಿ'],
+      ['Carmelaram', 'ಕಾರ್ಮೆಲರಾಮ್'],
+      ['Ambedkar Nagar', 'ಅಂಬೇಡ್ಕರ್ ನಗರ'],
+      ['Muthanallur Cross', 'ಮುತ್ತನಲ್ಲೂರು ಕ್ರಾಸ್'],
+      ['Dommasandra', 'ದೊಮ್ಮಸಂದ್ರ'],
+      ['Sompura', 'ಸೋಂಪುರ'],
+      ['Kada Agrahara Road', 'ಕಾಡ ಅಗ್ರಹಾರ ರಸ್ತೆ'],
+      ['Sarjapura', 'ಸರ್ಜಾಪುರ'],
+      ['Sarjapura Terminal', 'ಸರ್ಜಾಪುರ ಟರ್ಮಿನಲ್'],
+    ],
+    37000,
+    707,
+  ),
+
+  // Grey Line (elevated, Phase 3), Kadabagere → Hosahalli along Magadi Road: 9 stations, 12.5 km
+  grey: line(
+    'grey',
+    'Grey Line',
+    'ಬೂದು ಮಾರ್ಗ',
+    { accent: '#7d8288', livery: '#8d9298', soft: '#cfd2d6', ink: '#ffffff' },
+    [
+      ['Kadabagere', 'ಕಡಬಗೆರೆ'],
+      ['Kamath Layout', 'ಕಾಮತ್ ಲೇಔಟ್'],
+      ['Byadarahalli', 'ಬ್ಯಾಡರಹಳ್ಳಿ'],
+      ['Herohalli', 'ಹೇರೋಹಳ್ಳಿ'],
+      ['Anjana Nagar', 'ಅಂಜನಾ ನಗರ'],
+      ['Sumanahalli Cross', 'ಸುಮನಹಳ್ಳಿ ಕ್ರಾಸ್'],
+      ['Kamakshi Palya', 'ಕಾಮಾಕ್ಷಿಪಾಳ್ಯ'],
+      ['KHB Layout', 'ಕೆಎಚ್‌ಬಿ ಲೇಔಟ್'],
+      ['Hosahalli', 'ಹೊಸಹಳ್ಳಿ'],
+    ],
+    12500,
+    808,
+  ),
+
+  // Black Line: the proposed Inner Ring Line (Line 9), a 34 km loop round the city centre, all of
+  // it underground. Stations follow the Wikipedia article (23 listed; the loop closes back at
+  // Yeshwanthpur). Interchange stations use the other lines' names so the boards pick them up.
+  black: line(
+    'black',
+    'Black Line',
+    'ಕಪ್ಪು ಮಾರ್ಗ',
+    { accent: '#26272b', livery: '#34363b', soft: '#c4c6cb', ink: '#ffffff' },
+    [
+      ['Yeshwanthpur', 'ಯಶವಂತಪುರ', U],
+      ['Indian Institute of Science', 'ಭಾರತೀಯ ವಿಜ್ಞಾನ ಸಂಸ್ಥೆ', U],
+      ['Mekhri Circle', 'ಮೇಖ್ರಿ ವೃತ್ತ', U],
+      ['Jaya Chamarajendra Nagar', 'ಜಯ ಚಾಮರಾಜೇಂದ್ರ ನಗರ', U],
+      ['Jayamahal', 'ಜಯಮಹಲ್', U],
+      ['Cantonment', 'ಕಂಟೋನ್ಮೆಂಟ್', U],
+      ['Halasuru Lake', 'ಹಲಸೂರು ಕೆರೆ', U],
+      ['Trinity', 'ಟ್ರಿನಿಟಿ', U],
+      ['Command Hospital', 'ಕಮಾಂಡ್ ಆಸ್ಪತ್ರೆ', U],
+      ['Domlur', 'ದೊಮ್ಮಲೂರು', U],
+      ['Embassy Golf Links', 'ಎಂಬೆಸಿ ಗಾಲ್ಫ್ ಲಿಂಕ್ಸ್', U],
+      ['Srinivagilu', 'ಶ್ರೀನಿವಾಗಿಲು', U],
+      ["St John's Hospital", 'ಸೇಂಟ್ ಜಾನ್ಸ್ ಆಸ್ಪತ್ರೆ', U],
+      ['Sudduguntepalya', 'ಸುದ್ದಗುಂಟೆಪಾಳ್ಯ', U],
+      ['Dairy Circle', 'ಡೈರಿ ವೃತ್ತ', U],
+      ['Wilson Garden', 'ವಿಲ್ಸನ್ ಗಾರ್ಡನ್', U],
+      ['Lalbagh', 'ಲಾಲ್‌ಬಾಗ್', U],
+      ['Basavanagudi', 'ಬಸವನಗುಡಿ', U],
+      ['Gavipura', 'ಗವಿಪುರ', U],
+      ['Azad Nagar (Sirsi Circle)', 'ಆಜಾದ್ ನಗರ (ಸಿರ್ಸಿ ವೃತ್ತ)', U],
+      ['Hosahalli', 'ಹೊಸಹಳ್ಳಿ', U],
+      ['Dhobi Ghat', 'ದೋಬಿ ಘಾಟ್', U],
+      ['Mahalakshmi', 'ಮಹಾಲಕ್ಷ್ಮಿ', U],
+    ],
+    34000,
+    909,
+  ),
+}
+
+// Depots, after BMRCL's list (operational, under construction and proposed). The Black Line's
+// depot is still to be decided, so it has none yet.
+const BLR_DEPOTS: Record<BlrLineId, Depot[]> = {
+  purple: [
+    { name: 'Kadugodi Depot', local: 'ಕಾಡುಗೋಡಿ ಡಿಪೋ', near: 'Whitefield (Kadugodi)' },
+    { name: 'Challaghatta Depot', local: 'ಚಲ್ಲಘಟ್ಟ ಡಿಪೋ', near: 'Challaghatta' },
+  ],
+  green: [
+    { name: 'Peenya Depot', local: 'ಪೀಣ್ಯ ಡಿಪೋ', near: 'Peenya' },
+    { name: 'Anjanapura Depot', local: 'ಅಂಜನಾಪುರ ಡಿಪೋ', near: 'Silk Institute' },
+  ],
+  yellow: [{ name: 'Hebbagodi Depot', local: 'ಹೆಬ್ಬಗೋಡಿ ಡಿಪೋ', near: 'Hebbagodi' }],
+  pink: [{ name: 'Kothanur Depot', local: 'ಕೊತ್ತನೂರು ಡಿಪೋ', near: 'Kalena Agrahara' }],
+  blue: [
+    { name: 'Baiyappanahalli Depot', local: 'ಬೈಯಪ್ಪನಹಳ್ಳಿ ಡಿಪೋ', near: 'KR Pura' },
+    { name: 'Shettigere Depot', local: 'ಶೆಟ್ಟಿಗೆರೆ ಡಿಪೋ', near: 'Doddajala' },
+  ],
+  red: [{ name: 'Sarjapur Depot', local: 'ಸರ್ಜಾಪುರ ಡಿಪೋ', near: 'Sarjapura Terminal' }],
+  orange: [{ name: 'Sumanahalli Depot', local: 'ಸುಮನಹಳ್ಳಿ ಡಿಪೋ', near: 'Sumanahalli Cross' }],
+  grey: [{ name: 'Sumanahalli Depot', local: 'ಸುಮನಹಳ್ಳಿ ಡಿಪೋ', near: 'Sumanahalli Cross' }],
+  black: [],
 }
 
 // Station lists follow the Chennai Metro map (CMRL Phase 1 and the Phase 2 lines due in 2026),
@@ -199,12 +612,11 @@ function line(id: LineId, name: string, ta: string, colours: Pick<Line, 'accent'
 // Old Mahabalipuram Road on a viaduct; Orange is underground from Light House to Kodambakkam;
 // Red is elevated throughout. Interchange stations share the other line's name so the boards
 // pick them up.
-const U = 1 as const
 
-export const LINES: Record<LineId, Line> = {
+const CHN_LINES: Record<ChnLineId, LineDef> = {
   // Blue Line (Line 1), Wimco Nagar Depot → Chennai Airport: 26 stations, 32.6 km
-  blue: line(
-    'blue',
+  'chn-blue': line(
+    'chn-blue',
     'Blue Line',
     'நீல வழித்தடம்',
     { accent: '#1f45c8', livery: CMRL_BLUE, soft: '#a9bcf0', ink: '#ffffff' },
@@ -242,8 +654,8 @@ export const LINES: Record<LineId, Line> = {
 
   // Green Line (Line 2), Dr. M.G.R. Central → St. Thomas Mount: 17 stations, 22 km; underground
   // from Central to Thirumangalam, then on the viaduct round Koyambedu and down to the Mount
-  green: line(
-    'green',
+  'chn-green': line(
+    'chn-green',
     'Green Line',
     'பச்சை வழித்தடம்',
     { accent: '#2f9a3c', livery: CMRL_BLUE, soft: '#a9dfb2', ink: '#ffffff' },
@@ -271,8 +683,8 @@ export const LINES: Record<LineId, Line> = {
   ),
 
   // Purple Line (Line 3, Phase 2), Madhavaram Milk Colony → SIPCOT 2: 47 stations, 45.8 km
-  purple: line(
-    'purple',
+  'chn-purple': line(
+    'chn-purple',
     'Purple Line',
     'ஊதா வழித்தடம்',
     { accent: '#8a3cc4', livery: CMRL_BLUE, soft: '#d7b8ee', ink: '#ffffff' },
@@ -332,8 +744,8 @@ export const LINES: Record<LineId, Line> = {
   // Orange Line (Line 4, Phase 2), Light House → Poonamallee Bypass: 29 stations, 26.1 km;
   // underground from the Marina to Kodambakkam, then elevated out along Arcot Road and Mount-
   // Poonamallee Road
-  orange: line(
-    'orange',
+  'chn-orange': line(
+    'chn-orange',
     'Orange Line',
     'ஆரஞ்சு வழித்தடம்',
     { accent: '#f0952a', livery: CMRL_BLUE, soft: '#fbd09e', ink: '#2a1600' },
@@ -375,8 +787,8 @@ export const LINES: Record<LineId, Line> = {
   // Red Line (Line 5, Phase 2, elevated), Madhavaram Milk Colony → Sholinganallur: 41 stations,
   // 44.6 km, swinging west round the city through Koyambedu and Porur, then south-east past the
   // Mount and Medavakkam to OMR
-  red: line(
-    'red',
+  'chn-red': line(
+    'chn-red',
     'Red Line',
     'சிவப்பு வழித்தடம்',
     { accent: '#d8342b', livery: CMRL_BLUE, soft: '#f3aca7', ink: '#ffffff' },
@@ -430,17 +842,24 @@ export const LINES: Record<LineId, Line> = {
 
 // Depots, after CMRL's: Wimco Nagar and Koyambedu for Phase 1, Madhavaram (shared by the Purple
 // and Red Lines), SIPCOT and Poonamallee for Phase 2
-const DEPOTS: Record<LineId, Depot[]> = {
-  blue: [{ name: 'Wimco Nagar Depot', ta: 'விம்கோ நகர் பணிமனை', near: 'Wimco Nagar Depot' }],
-  green: [{ name: 'Koyambedu Depot', ta: 'கோயம்பேடு பணிமனை', near: 'Koyambedu' }],
-  purple: [
-    { name: 'Madhavaram Depot', ta: 'மாதவரம் பணிமனை', near: 'Madhavaram Milk Colony' },
-    { name: 'SIPCOT Depot', ta: 'சிப்காட் பணிமனை', near: 'SIPCOT 2' },
+const CHN_DEPOTS: Record<ChnLineId, Depot[]> = {
+  'chn-blue': [{ name: 'Wimco Nagar Depot', local: 'விம்கோ நகர் பணிமனை', near: 'Wimco Nagar Depot' }],
+  'chn-green': [{ name: 'Koyambedu Depot', local: 'கோயம்பேடு பணிமனை', near: 'Koyambedu' }],
+  'chn-purple': [
+    { name: 'Madhavaram Depot', local: 'மாதவரம் பணிமனை', near: 'Madhavaram Milk Colony' },
+    { name: 'SIPCOT Depot', local: 'சிப்காட் பணிமனை', near: 'SIPCOT 2' },
   ],
-  orange: [{ name: 'Poonamallee Depot', ta: 'பூந்தமல்லி பணிமனை', near: 'Poonamallee Bypass' }],
-  red: [{ name: 'Madhavaram Depot', ta: 'மாதவரம் பணிமனை', near: 'Madhavaram Milk Colony' }],
+  'chn-orange': [{ name: 'Poonamallee Depot', local: 'பூந்தமல்லி பணிமனை', near: 'Poonamallee Bypass' }],
+  'chn-red': [{ name: 'Madhavaram Depot', local: 'மாதவரம் பணிமனை', near: 'Madhavaram Milk Colony' }],
 }
-for (const l of Object.values(LINES)) l.depots = DEPOTS[l.id]
+
+const ALL_LINES: Line[] = [
+  ...Object.values(BLR_LINES).map((l): Line => ({ ...l, city: 'blr', depots: BLR_DEPOTS[l.id as BlrLineId] })),
+  ...Object.values(CHN_LINES).map((l): Line => ({ ...l, city: 'chn', depots: CHN_DEPOTS[l.id as ChnLineId] })),
+]
+export const LINES = Object.fromEntries(ALL_LINES.map((l) => [l.id, l])) as Record<LineId, Line>
+/** The lines of one city, in map order */
+export const linesOf = (city: City) => Object.values(LINES).filter((l) => l.city === city)
 
 /**
  * Where each of the line's depots lies. The ramp leaves the line just past the station (just
@@ -464,11 +883,11 @@ export function depotSites(l: Line = LINE): DepotSite[] {
 // and in the announcements ("Change here for GREEN LINE")
 for (const l of Object.values(LINES)) {
   for (const s of l.stations) {
-    const others = Object.values(LINES).filter((o) => o !== l && o.stations.some((t) => t.name === s.name))
+    const others = Object.values(LINES).filter((o) => o !== l && o.city === l.city && o.stations.some((t) => t.name === s.name))
     if (!others.length) continue
-    const ta = others.map((o) => o.ta.replace(' வழித்தடம்', ''))
+    const city = CITIES[l.city]
     s.note = `Change here for ${others.map((o) => o.name.toUpperCase()).join(' and ')}`
-    s.taNote = others.length === 1 ? `${ta[0]} வழித்தடத்திற்கு இங்கே மாறவும்` : `${ta.join(' மற்றும் ')} வழித்தடங்களுக்கு இங்கே மாறவும்`
+    s.localNote = city.text.changeFor(others.map((o) => o.local.replace(city.text.lineWord, '')))
   }
 }
 
@@ -494,7 +913,9 @@ export function tunnels(st: Station[] = STATIONS): { from: number; to: number }[
 }
 
 // The line being played. These are live bindings: setLine() swaps them before a game is built.
-export let LINE: Line = LINES.blue
+export let LINE: Line = LINES.pink
+/** The city of the line being played */
+export let CITY: CityInfo = CITIES[LINE.city]
 export let STATIONS: Station[] = LINE.stations
 export let LAST = STATIONS.length - 1
 export let LIMIT_ZONES: LimitZone[] = LINE.limits
@@ -506,7 +927,7 @@ export let CURVES: Curve[] = LINE.curves
 export function interchanges(i: number): { line: Line; station: number }[] {
   const name = STATIONS[i]?.name
   return Object.values(LINES)
-    .filter((l) => l.id !== LINE.id)
+    .filter((l) => l.id !== LINE.id && l.city === LINE.city)
     .flatMap((l) => {
       const j = l.stations.findIndex((s) => s.name === name)
       return j >= 0 ? [{ line: l, station: j }] : []
@@ -514,7 +935,10 @@ export function interchanges(i: number): { line: Line; station: number }[] {
 }
 
 export function setLine(id: LineId) {
-  LINE = LINES[id] ?? LINES.blue
+  LINE = LINES[id] ?? LINES.pink
+  CITY = CITIES[LINE.city]
+  CARS = CITY.cars
+  TRAIN_LEN = CARS * CAR_LEN + (CARS - 1) * CAR_GAP
   STATIONS = LINE.stations
   LAST = STATIONS.length - 1
   LIMIT_ZONES = LINE.limits

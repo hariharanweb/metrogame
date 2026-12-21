@@ -1,8 +1,10 @@
-import { STATIONS, terminusOf, type Dir, type Station } from './data'
+import { CITY, STATIONS, terminusOf, type Dir, type Station } from './data'
+import type { LocalLang } from './cities'
 
-// On-board announcements, Chennai Metro style: Tamil first, then English.
+// On-board announcements, as each city's metro makes them: the city's language first (Kannada
+// in Bengaluru, Tamil in Chennai), then English.
 
-export type Lang = 'ta' | 'en'
+export type Lang = LocalLang | 'en'
 export interface Line {
   lang: Lang
   text: string
@@ -12,6 +14,10 @@ export type AnnounceKind = 'arrive' | 'closing' | 'depart' | 'approach' | 'bound
 /** Station names as the English announcer reads them (signage abbreviations spelled out). */
 const spokenEn = (st: Station) =>
   st.name
+    .replace('S.G.Palya (Suddagunte Palya)', 'Suddagunte Palya')
+    .replace('N.S.Palya - J.P.Nagar', 'N S Palya, J P Nagar')
+    .replace('Bilekahalli - I.I.M.B', 'Bilekahalli, I I M B')
+    .replace('R.V. Road', 'R V Road')
     .replace('Dr. M.G.R.', 'Doctor M G R')
     .replace('AG-DMS', 'A G, D M S')
     .replace(/^LIC$/, 'L I C')
@@ -20,43 +26,45 @@ const spokenEn = (st: Station) =>
     .replace('PTC', 'P T C')
     .replace('St. Thomas', 'Saint Thomas')
 
-/** The Tamil board names use a dash between paired names; read it as a pause. */
-const spokenTa = (st: Station) => st.ta.replace(' - ', ', ')
+/** The local board names use a dash between paired names; read it as a pause. */
+const spokenLocal = (st: Station) => st.local.replace(' - ', ', ')
 
 /** `station` is the stop concerned; for 'bound' it is ignored and the trip's terminus is used. */
 export function announcement(kind: AnnounceKind, station: number, dir: Dir = 1): Line[] {
   const st = STATIONS[station]
+  const say = CITY.say
+  const lang = CITY.lang
   switch (kind) {
     case 'bound': {
       const end = STATIONS[terminusOf(dir)]
       return [
-        { lang: 'ta', text: `இந்த ரயில் ${spokenTa(end)} வரை செல்லும். தயவுசெய்து ஏறவும்.` },
+        { lang, text: say.bound(spokenLocal(end)) },
         { lang: 'en', text: `This train goes to ${spokenEn(end)}. Please board.` },
       ]
     }
     case 'depart':
       return [
-        { lang: 'ta', text: `அடுத்த நிலையம் ${spokenTa(st)}.${st.taNote ? ' ' + st.taNote + '.' : ''}` },
+        { lang, text: say.next(spokenLocal(st), st.localNote) },
         { lang: 'en', text: `Next station is ${spokenEn(st)}.${st.note ? ' ' + st.note + '.' : ''}` },
       ]
     case 'approach':
       return [
-        { lang: 'ta', text: `நாம் ${spokenTa(st)} நிலையத்தை நெருங்குகிறோம்.` },
+        { lang, text: say.approach(spokenLocal(st)) },
         { lang: 'en', text: `We are arriving at ${spokenEn(st)}.` },
       ]
     case 'arrive':
       return station === terminusOf(dir)
         ? [
-            { lang: 'ta', text: `இது ${spokenTa(st)} நிலையம். இந்த ரயில் இங்கே நிறைவடைகிறது. தயவுசெய்து இறங்கவும்.` },
+            { lang, text: say.terminus(spokenLocal(st)) },
             { lang: 'en', text: `This is ${spokenEn(st)}. This train terminates here. Please alight.` },
           ]
         : [
-            { lang: 'ta', text: `இது ${spokenTa(st)} நிலையம். கதவுகள் இடதுபுறம் திறக்கும்.` },
+            { lang, text: say.arrive(spokenLocal(st)) },
             { lang: 'en', text: `This is ${spokenEn(st)}. Doors will open on the left.` },
           ]
     case 'closing':
       return [
-        { lang: 'ta', text: 'கதவுகள் மூடப்படுகின்றன. தயவுசெய்து கதவுகளிலிருந்து விலகி நிற்கவும்.' },
+        { lang, text: say.closing },
         { lang: 'en', text: 'Doors are closing. Please stand clear of the doors.' },
       ]
   }

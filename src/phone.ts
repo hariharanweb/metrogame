@@ -4,10 +4,12 @@
  * Messages (people text back), Music (a small synth), Snake, Notes, Calculator and Settings.
  */
 
+import { CITY } from './game/data'
+
 export interface Trip {
   line: string
   accent: string
-  stations: { name: string; ta: string }[]
+  stations: { name: string; local: string }[]
   /** Station the train is heading for */
   next: number
   /** Station the train is standing at, if any */
@@ -323,11 +325,11 @@ export class Phone {
   private metroApp(r: HTMLElement) {
     const t0 = this.trip()
     r.innerHTML = `
-      <header class="ph-head"><b>Chennai Metro</b><small>${esc(t0.line)}</small></header>
-      <div class="m-now"><small class="m-cap"></small><b class="m-next"></b><span class="m-ta"></span>
+      <header class="ph-head"><b>${esc(CITY.brand)}</b><small>${esc(t0.line)}</small></header>
+      <div class="m-now"><small class="m-cap"></small><b class="m-next"></b><span class="m-local"></span>
         <div class="m-stats"><div><small>ETA</small><b class="m-eta"></b></div><div><small>SPEED</small><b class="m-speed"></b></div><div><small>TO</small><b class="m-dest"></b></div></div>
       </div>
-      <ol class="m-list">${t0.stations.map((s) => `<li><i></i><span>${esc(s.name)}<small>${esc(s.ta)}</small></span></li>`).join('')}</ol>`
+      <ol class="m-list">${t0.stations.map((s) => `<li><i></i><span>${esc(s.name)}<small>${esc(s.local)}</small></span></li>`).join('')}</ol>`
     const items = [...r.querySelectorAll<HTMLElement>('.m-list li')]
     let last = -1
     const draw = () => {
@@ -335,7 +337,7 @@ export class Phone {
       const at = t.here ?? t.next
       r.querySelector('.m-cap')!.textContent = t.oos ? 'This train is' : t.here !== null ? 'Now at' : 'Next station'
       r.querySelector('.m-next')!.textContent = t.oos ? 'Not in service' : t.stations[at].name
-      r.querySelector('.m-ta')!.textContent = t.oos ? '' : t.stations[at].ta
+      r.querySelector('.m-local')!.textContent = t.oos ? '' : t.stations[at].local
       r.querySelector('.m-eta')!.textContent = t.here !== null ? 'Here' : t.eta === null ? '—' : t.eta > 0 ? fmtEta(t.eta) : 'Now'
       r.querySelector('.m-speed')!.textContent = `${Math.round(t.kmh)}`
       r.querySelector('.m-dest')!.textContent = t.dest
@@ -502,22 +504,22 @@ export class Phone {
 
   private notesApp(r: HTMLElement) {
     r.innerHTML = `<header class="ph-head"><b>Notes</b><small class="n-saved">Saved</small></header><textarea placeholder="Write something… (saved automatically)"></textarea>`
-    const ta = r.querySelector('textarea')!
+    const local = r.querySelector('textarea')!
     const saved = r.querySelector('.n-saved')!
-    ta.value = load('metro:phone:notes', '')
+    local.value = load('metro:phone:notes', '')
     let t = 0
-    ta.addEventListener('input', () => {
+    local.addEventListener('input', () => {
       saved.textContent = 'Editing…'
       clearTimeout(t)
       t = window.setTimeout(() => {
-        save('metro:phone:notes', ta.value)
+        save('metro:phone:notes', local.value)
         saved.textContent = 'Saved'
       }, 400)
     })
-    ta.focus()
+    local.focus()
     this.current!.close = () => {
       clearTimeout(t)
-      save('metro:phone:notes', ta.value)
+      save('metro:phone:notes', local.value)
     }
   }
 
@@ -530,7 +532,7 @@ export class Phone {
         <div class="st-group"><small>WALLPAPER</small><div class="st-walls">${WALLPAPERS.map((w, i) => `<button data-w="${i}" class="${i === this.wall ? 'on' : ''}" style="background:${w}"></button>`).join('')}</div></div>
         <div class="st-group">
           <label class="st-row">Do Not Disturb<input type="checkbox" data-s="dnd" ${this.dnd ? 'checked' : ''}></label>
-          <div class="st-row">Wi-Fi<span>Chennai Metro Free Wi-Fi</span></div>
+          <div class="st-row">Wi-Fi<span>${esc(CITY.brand)} Free Wi-Fi</span></div>
           <div class="st-row">Battery<span>${this.battery}%</span></div>
         </div>
         <div class="st-group">
@@ -565,7 +567,7 @@ export class Phone {
   /** Trip events from the game: arrivals, departures, the end of the line */
   event(e: 'arrive' | 'depart' | 'terminus') {
     const t = this.trip()
-    if (e === 'arrive' && t.here !== null) this.notify('metro', 'Chennai Metro', `Now at ${t.stations[t.here].name}`)
+    if (e === 'arrive' && t.here !== null) this.notify('metro', CITY.brand, `Now at ${t.stations[t.here].name}`)
     this.chat.event(e)
   }
 

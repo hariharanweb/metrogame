@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { distToStop, effectiveNotch, leverOf, type Game, type Person } from './engine'
 import { bend, installTrackBend, trackAngle } from './track'
 import { buildFigure, dress, HIP_Y, NOMINAL_HEIGHT, poseHoldRail, poseSit, poseUpright, randomLook, setOpacity, type Figure, type Look } from './people'
-import { CARS, CAR_GAP, CAR_LEN, DOOR_OFFSETS, depotSites, doorPositions, LIMIT_ZONES, LINE_MAX, PLATFORM_FROM, PLATFORM_TO, STATIONS, LINE, LINES, terminusOf, tunnels, type DepotSite, type Dir, type Line } from './data'
+import { CITY, CARS, CAR_GAP, CAR_LEN, DOOR_OFFSETS, depotSites, doorPositions, LIMIT_ZONES, LINE_MAX, PLATFORM_FROM, PLATFORM_TO, STATIONS, LINE, LINES, terminusOf, tunnels, type DepotSite, type Dir, type Line } from './data'
 
 // World axes: x = sideways (platforms on the left, x < 0), y = up (rail top = 0), z = -distance along the line.
 // Everything is modelled straight; ./track bends it onto the curving line when drawn.
@@ -69,11 +69,11 @@ export const CAM_LABELS: Record<CamMode, string> = { chase: 'Chase camera', cab:
 /** Driver's eye position, relative to the train front (train-local: -z is forward) */
 const EYE = new THREE.Vector3(-0.3, 2.78, 2.55)
 const UP = new THREE.Vector3(0, 1, 0)
-/** Passenger's eye: standing in the aisle of a middle car, a little off-centre */
-const SALOON_CAR = Math.floor((CARS - 1) / 2)
 /** Length of the other line's platforms at the interchange: as long as ours, plus a little */
 const CROSS_PLAT = PLATFORM_TO - PLATFORM_FROM + 10
-const SALOON_EYE = new THREE.Vector3(0.35, 2.75, SALOON_CAR * (CAR_LEN + CAR_GAP) + 8)
+/** Passenger's eye: standing in the aisle of a middle car, a little off-centre (trains differ in length by city) */
+const saloonCar = () => Math.floor((CARS - 1) / 2)
+const saloonEye = () => new THREE.Vector3(0.35, 2.75, saloonCar() * (CAR_LEN + CAR_GAP) + 8)
 
 type Nose = 'front' | 'rear' | 'none'
 
@@ -149,9 +149,9 @@ function boardTex(text: string, opts: { bg?: string; fg?: string; border?: strin
   })
 }
 
-/** Station board in the line's colour, with the Tamil name above the English, as on the real boards. */
-function bilingualTex(ta: string, en: string, bg = LINE.soft) {
-  const w = Math.max(512, Math.max(ta.length * 26, en.length * 24) + 80)
+/** Station board in the line's colour, with the local-language name above the English, as on the real boards. */
+function bilingualTex(local: string, en: string, bg = LINE.soft) {
+  const w = Math.max(512, Math.max(local.length * 26, en.length * 24) + 80)
   const h = 200
   return canvasTex(w, h, (c) => {
     c.fillStyle = bg
@@ -167,7 +167,7 @@ function bilingualTex(ta: string, en: string, bg = LINE.soft) {
       c.textBaseline = 'middle'
       c.fillText(text, w / 2, y + 40)
     }
-    box(16, ta, "700 40px 'Noto Sans Tamil', 'Tamil Sangam MN', system-ui, sans-serif")
+    box(16, local, `700 40px ${CITY.font}`)
     box(108, en, '600 40px Georgia, serif')
   })
 }
@@ -208,14 +208,14 @@ function glazingTex() {
 
 /**
  * The big blue board on a station's street front: a white tile with a simple line mark, then the
- * Tamil name over the English in white.
+ * Local-language name over the English in white.
  */
-function streetSignTex(ta: string, en: string) {
-  const knFont = "700 56px 'Noto Sans Tamil', 'Tamil Sangam MN', system-ui, sans-serif"
+function streetSignTex(local: string, en: string) {
+  const knFont = `700 56px ${CITY.font}`
   const enFont = '600 46px system-ui, sans-serif'
   const measure = document.createElement('canvas').getContext('2d')!
   measure.font = knFont
-  const wk = measure.measureText(ta).width
+  const wk = measure.measureText(local).width
   measure.font = enFont
   const we = measure.measureText(en).width
   const h = 170
@@ -241,16 +241,16 @@ function streetSignTex(ta: string, en: string) {
     c.textAlign = 'left'
     c.textBaseline = 'middle'
     c.font = knFont
-    c.fillText(ta, 172, 58)
+    c.fillText(local, 172, 58)
     c.font = enFont
     c.fillText(en, 172, 124)
   })
 }
 
-/** Blue platform-number board: நடைமேடை / Platform with a big number. */
-const platformTexCache = new Map<number, THREE.CanvasTexture>()
+/** Blue platform-number board: local word for Platform / Platform with a big number. */
+const platformTexCache = new Map<string, THREE.CanvasTexture>()
 function platformTex(n: number) {
-  let t = platformTexCache.get(n)
+  let t = platformTexCache.get(`${CITY.id}:${n}`)
   if (t) return t
   t = canvasTex(256, 128, (c) => {
     c.fillStyle = '#1f4f9c'
@@ -260,15 +260,15 @@ function platformTex(n: number) {
     c.strokeRect(6, 6, 244, 116)
     c.fillStyle = '#ffffff'
     c.textBaseline = 'middle'
-    c.font = "700 22px 'Noto Sans Tamil', 'Tamil Sangam MN', system-ui, sans-serif"
-    c.fillText('நடைமேடை', 18, 44)
+    c.font = `700 22px ${CITY.font}`
+    c.fillText(CITY.text.platform, 18, 44)
     c.font = '600 22px system-ui, sans-serif'
     c.fillText('Platform', 18, 86)
     c.font = '800 84px system-ui, sans-serif'
     c.textAlign = 'right'
     c.fillText(String(n), 238, 68)
   })
-  platformTexCache.set(n, t)
+  platformTexCache.set(`${CITY.id}:${n}`, t)
   return t
 }
 
@@ -294,7 +294,6 @@ function graniteTex() {
 // ---------------------------------------------------------------- underground station textures
 // (after the Purple Line's underground stations: Cubbon Park, Vidhana Soudha, Majestic, City Railway Station)
 
-const TA_FONT = "'Noto Sans Tamil', 'Tamil Sangam MN', system-ui, sans-serif"
 
 /** Speckled granite in the given base colour (the warm beige of the underground floors, the pinkish skirting) */
 function speckleTex(base: string, rx = 1, ry = 1) {
@@ -401,9 +400,9 @@ function gapTex() {
     c.fillStyle = '#f2b81b'
     c.fillRect(0, 0, 1024, 64)
     c.fillStyle = '#d2373c'
-    c.font = `700 40px ${TA_FONT}`
+    c.font = `700 40px ${CITY.font}`
     c.textBaseline = 'middle'
-    c.fillText('இடைவெளியைக் கவனிக்கவும்', 60, 34)
+    c.fillText(CITY.text.mindGap, 60, 34)
   })
   t.wrapS = THREE.RepeatWrapping
   return t
@@ -430,12 +429,12 @@ function dangerTex() {
 }
 
 /** "← (1) Towards Chennai Airport": the navy direction boards over the stairs, platform number on the line's colour */
-function directionTex(num: number, ta: string, en: string, arrowLeft: boolean) {
-  const taT = `${ta} நோக்கி`
+function directionTex(num: number, local: string, en: string, arrowLeft: boolean) {
+  const localT = CITY.text.towards(local)
   const enT = `Towards ${en}`
   const m = document.createElement('canvas').getContext('2d')!
-  m.font = `700 44px ${TA_FONT}`
-  const wk = m.measureText(taT).width
+  m.font = `700 44px ${CITY.font}`
+  const wk = m.measureText(localT).width
   m.font = '600 40px system-ui, sans-serif'
   const we = m.measureText(enT).width
   const w = Math.ceil(Math.max(wk, we) + 360)
@@ -460,8 +459,8 @@ function directionTex(num: number, ta: string, en: string, arrowLeft: boolean) {
     c.textBaseline = 'middle'
     c.font = '700 52px system-ui, sans-serif'
     c.fillText(String(num), nx + 65, 69)
-    c.font = `600 18px ${TA_FONT}`
-    c.fillText('நடைமேடை', nx + 65, 124)
+    c.font = `600 18px ${CITY.font}`
+    c.fillText(CITY.text.platform, nx + 65, 124)
     c.font = '600 18px system-ui, sans-serif'
     c.fillText('Platform', nx + 65, 146)
     // arrow
@@ -479,8 +478,8 @@ function directionTex(num: number, ta: string, en: string, arrowLeft: boolean) {
     // names
     const tx = arrowLeft ? 280 : 40
     c.textAlign = 'left'
-    c.font = `700 44px ${TA_FONT}`
-    c.fillText(taT, tx, 58)
+    c.font = `700 44px ${CITY.font}`
+    c.fillText(localT, tx, 58)
     c.font = '600 40px system-ui, sans-serif'
     c.fillText(enT, tx, 122)
   })
@@ -505,34 +504,34 @@ function hangingNumberTex(num: number) {
     c.textBaseline = 'middle'
     c.font = '700 60px system-ui, sans-serif'
     c.fillText(String(num), 80, 82)
-    c.font = `600 20px ${TA_FONT}`
-    c.fillText('நடைமேடை', 80, 176)
+    c.font = `600 20px ${CITY.font}`
+    c.fillText(CITY.text.platform, 80, 176)
     c.font = '600 20px system-ui, sans-serif'
     c.fillText('Platform', 80, 208)
   })
 }
 
 /** Train indicator on the platform: grey case, black face, destination and minutes in green */
-function indicatorTex(ta: string, mins: number) {
+function indicatorTex(local: string, mins: number) {
   return canvasTex(512, 220, (c) => {
     c.fillStyle = '#dadcdd'
     c.fillRect(0, 0, 512, 220)
     c.fillStyle = '#333'
-    c.font = `600 16px ${TA_FONT}`
-    c.fillText('நோக்கி', 30, 24)
-    c.fillText('நேரம்', 430, 24)
+    c.font = `600 16px ${CITY.font}`
+    c.fillText(CITY.text.towardsWord, 30, 24)
+    c.fillText(CITY.text.time, 430, 24)
     c.fillStyle = '#101211'
     c.fillRect(22, 34, 468, 150)
     c.fillStyle = '#b8f25c'
-    c.font = `700 30px ${TA_FONT}`
+    c.font = `700 30px ${CITY.font}`
     c.textBaseline = 'middle'
-    c.fillText(ta, 38, 76)
+    c.fillText(local, 38, 76)
     c.font = '700 34px ui-monospace, Menlo, monospace'
     c.textAlign = 'right'
     c.fillText(`:${String(mins).padStart(2, '0')}`, 474, 76)
     c.textAlign = 'left'
-    c.font = `600 22px ${TA_FONT}`
-    c.fillText('சென்னை மெட்ரோ ரயில் உங்களை வரவேற்கிறது', 38, 140)
+    c.font = `600 22px ${CITY.font}`
+    c.fillText(CITY.text.welcome, 38, 140)
     c.fillStyle = '#333'
     c.font = '600 16px Georgia, serif'
     c.textBaseline = 'alphabetic'
@@ -552,8 +551,8 @@ function emergencyTex(arrowLeft: boolean) {
     c.fillStyle = '#fff'
     c.textBaseline = 'middle'
     const x = arrowLeft ? 120 : 26
-    c.font = `700 34px ${TA_FONT}`
-    c.fillText('அவசர ரயில் நிறுத்தம்', x, 48)
+    c.font = `700 34px ${CITY.font}`
+    c.fillText(CITY.text.emergencyStop, x, 48)
     c.font = '600 30px system-ui, sans-serif'
     c.fillText('Emergency train stop', x, 100)
     const ax = arrowLeft ? 56 : 456
@@ -587,8 +586,8 @@ function chainageTex(km: number, m: number) {
   })
 }
 
-/** Sign with an arrow, Tamil over English, on navy (Way out, Customer Care) */
-function navySignTex(ta: string, en: string, arrow: '' | '↑' = '') {
+/** Sign with an arrow, local language over English, on navy (Way out, Customer Care) */
+function navySignTex(local: string, en: string, arrow: '' | '↑' = '') {
   return canvasTex(512, 150, (c) => {
     c.fillStyle = '#23255a'
     c.fillRect(0, 0, 512, 150)
@@ -601,8 +600,8 @@ function navySignTex(ta: string, en: string, arrow: '' | '↑' = '') {
       c.fillText(arrow, 60, 80)
       c.textAlign = 'left'
     }
-    c.font = `700 40px ${TA_FONT}`
-    c.fillText(ta, x, 48)
+    c.font = `700 40px ${CITY.font}`
+    c.fillText(local, x, 48)
     c.font = '600 38px system-ui, sans-serif'
     c.fillText(en, x, 108)
   })
@@ -724,12 +723,161 @@ function shapeCabEnd(src: THREE.BufferGeometry, nose: Nose): THREE.BufferGeometr
 }
 
 /**
+ * The painted cab end, seen head-on: silver nose, black mask with the raked windscreen,
+ * orange LED destination display, the pink livery sweeping down under the mask,
+ * lamp housings and a dark skirt. Returns the colour map and an emissive map (LED glow).
+ */
+function noseTexturesBmrcl(dest: string, num: string) {
+  let text = dest
+  const pal = paint
+  const S = 512
+  const X = (f: number) => f * S
+  const Y = (y: number) => ((TOP - y) / (TOP - BOTTOM)) * S
+  const ledRect = [X(0.27), Y(3.74), X(0.46), Y(3.5) - Y(3.74)] as const
+  const base = (c: CanvasRenderingContext2D) => {
+    const body = c.createLinearGradient(0, 0, S, 0)
+    body.addColorStop(0, '#a9adb3')
+    body.addColorStop(0.5, '#d6d9dd')
+    body.addColorStop(1, '#a9adb3')
+    c.fillStyle = body
+    c.fillRect(0, 0, S, S)
+
+    // pink livery band: comes in from both sides at waist height and dips under the mask
+    c.strokeStyle = pal.livery
+    c.lineWidth = (0.3 / (TOP - BOTTOM)) * S
+    c.beginPath()
+    c.moveTo(X(-0.02), Y(1.87))
+    c.bezierCurveTo(X(0.2), Y(1.85), X(0.3), Y(1.32), X(0.5), Y(1.3))
+    c.bezierCurveTo(X(0.7), Y(1.32), X(0.8), Y(1.85), X(1.02), Y(1.87))
+    c.stroke()
+
+    // the black mask: wide at the roof, tapering to a rounded chin
+    c.fillStyle = '#121216'
+    c.beginPath()
+    c.moveTo(X(0.04), Y(3.95))
+    c.lineTo(X(0.96), Y(3.95))
+    c.bezierCurveTo(X(0.97), Y(3.0), X(0.92), Y(2.2), X(0.76), Y(1.78))
+    c.bezierCurveTo(X(0.64), Y(1.5), X(0.36), Y(1.5), X(0.24), Y(1.78))
+    c.bezierCurveTo(X(0.08), Y(2.2), X(0.03), Y(3.0), X(0.04), Y(3.95))
+    c.fill()
+
+    // windscreen: one sweeping pane with sky reflections
+    const g = c.createLinearGradient(0, Y(3.42), 0, Y(2.15))
+    g.addColorStop(0, '#5c6f84')
+    g.addColorStop(0.35, '#2b3644')
+    g.addColorStop(1, '#161c24')
+    c.fillStyle = g
+    c.beginPath()
+    c.moveTo(X(0.1), Y(3.42))
+    c.lineTo(X(0.9), Y(3.42))
+    c.bezierCurveTo(X(0.9), Y(2.8), X(0.84), Y(2.3), X(0.74), Y(2.15))
+    c.lineTo(X(0.26), Y(2.15))
+    c.bezierCurveTo(X(0.16), Y(2.3), X(0.1), Y(2.8), X(0.1), Y(3.42))
+    c.fill()
+    c.fillStyle = 'rgba(255,255,255,0.12)'
+    c.beginPath()
+    c.moveTo(X(0.18), Y(3.4))
+    c.lineTo(X(0.34), Y(3.4))
+    c.lineTo(X(0.22), Y(2.2))
+    c.lineTo(X(0.14), Y(2.6))
+    c.fill()
+    // wipers parked along the bottom of the glass
+    c.strokeStyle = '#08080a'
+    c.lineWidth = 5
+    for (const [x0, x1] of [
+      [0.3, 0.52],
+      [0.56, 0.78],
+    ]) {
+      c.beginPath()
+      c.moveTo(X(x0), Y(2.22))
+      c.lineTo(X(x1), Y(2.3))
+      c.stroke()
+    }
+
+    // LED destination display above the windscreen
+    c.fillStyle = '#050505'
+    c.fillRect(...ledRect)
+
+    // small pink metro emblem on the mask, below the glass
+    c.strokeStyle = pal.accent
+    c.lineWidth = 5
+    c.beginPath()
+    c.ellipse(X(0.64), Y(1.95), 14, 8, 0.6, 0, Math.PI * 2)
+    c.ellipse(X(0.64), Y(1.95), 14, 8, -0.6, 0, Math.PI * 2)
+    c.stroke()
+
+    // the train's number, in white on the mask left of the emblem
+    c.fillStyle = '#f2f4f6'
+    c.font = '800 20px system-ui, sans-serif'
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    c.fillText(num, X(0.42), Y(1.95))
+    c.textAlign = 'left'
+    c.textBaseline = 'alphabetic'
+
+    // lamp housings at the lower corners (the lamps themselves are separate, lit meshes)
+    c.fillStyle = '#1d1f23'
+    for (const f of [0.2, 0.8]) {
+      c.beginPath()
+      c.roundRect(X(f) - 44, Y(1.56), 88, Y(1.34) - Y(1.56), 10)
+      c.fill()
+    }
+
+    // skirt / anticlimber
+    c.fillStyle = '#2a2c30'
+    c.fillRect(0, Y(1.12), S, S)
+    c.fillStyle = '#3a3d42'
+    for (let x = 30; x < S; x += 40) c.fillRect(x, Y(1.1), 20, 10)
+  }
+  const map = canvasTex(S, S, base)
+  const ledText = (c: CanvasRenderingContext2D) => {
+    c.save()
+    c.beginPath()
+    c.rect(...ledRect)
+    c.clip()
+    c.fillStyle = '#ff9a1f'
+    c.font = `700 22px ${CITY.font}`
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    c.fillText(text, ledRect[0] + ledRect[2] / 2, ledRect[1] + ledRect[3] / 2 + 1, ledRect[2] - 8)
+    // dot-matrix look
+    c.fillStyle = 'rgba(0,0,0,0.45)'
+    for (let x = ledRect[0]; x < ledRect[0] + ledRect[2]; x += 3) c.fillRect(x, ledRect[1], 1, ledRect[3])
+    c.restore()
+  }
+  ledText((map.image as HTMLCanvasElement).getContext('2d')!)
+  map.needsUpdate = true
+  const glow = canvasTex(S, S, (c) => {
+    c.fillStyle = '#000'
+    c.fillRect(0, 0, S, S)
+    ledText(c)
+  })
+  /** Change what the LED destination display shows */
+  const setDest = (t: string) => {
+    text = t
+    const mc = (map.image as HTMLCanvasElement).getContext('2d')!
+    base(mc)
+    ledText(mc)
+    map.needsUpdate = true
+    const gc = (glow.image as HTMLCanvasElement).getContext('2d')!
+    gc.fillStyle = '#000'
+    gc.fillRect(0, 0, S, S)
+    ledText(gc)
+    glow.needsUpdate = true
+  }
+  return { map, glow, setDest }
+}
+
+/** The cab end for the city's trains (BMRCL or CMRL) */
+const noseTextures = (dest: string, num: string) => (CITY.train === 'cmrl' ? noseTexturesCmrl : noseTexturesBmrcl)(dest, num)
+
+/**
  * The painted cab end, seen head-on, after CMRL's Alstom Metropolis trains: a glossy royal-blue
  * nose, one big black windscreen with the orange LED destination display behind its top edge,
  * the CMRL emblem between two black lamp clusters, and a dark grey skirt and anticlimber.
  * Returns the colour map and an emissive map (LED glow).
  */
-function noseTextures(dest: string, num: string) {
+function noseTexturesCmrl(dest: string, num: string) {
   let text = dest
   const pal = paint
   const S = 512
@@ -858,7 +1006,7 @@ function noseTextures(dest: string, num: string) {
     c.rect(...ledRect)
     c.clip()
     c.fillStyle = '#ff9a1f'
-    c.font = "700 20px 'Noto Sans Tamil', 'Tamil Sangam MN', system-ui, sans-serif"
+    c.font = `700 20px ${CITY.font}`
     c.textAlign = 'center'
     c.textBaseline = 'middle'
     c.fillText(text, ledRect[0] + ledRect[2] / 2, ledRect[1] + ledRect[3] / 2 + 1, ledRect[2] - 8)
@@ -928,7 +1076,133 @@ function splitSides(src: THREE.BufferGeometry): THREE.BufferGeometry {
  * Paints one side of a car: livery, windows, doors, cab glass and the train number.
  * The left side's texture is seen from behind, so its number is painted mirrored to read right.
  */
+function drawCarSideBmrcl(c: CanvasRenderingContext2D, nose: Nose, doorT: number, seed: number, num: string, mirror: boolean) {
+  const P = (u: number) => (u - TU0) * TS
+  const Q = (y: number) => (TY1 - y) * TS
+  const W = c.canvas.width
+  const L = CAR_LEN
+  const rnd = mulberry(seed)
+
+  // brushed stainless body
+  const body = c.createLinearGradient(0, Q(TOP), 0, Q(BOTTOM))
+  body.addColorStop(0, '#d9dce0')
+  body.addColorStop(0.5, '#c4c8cd')
+  body.addColorStop(1, '#aeb2b8')
+  c.fillStyle = body
+  c.fillRect(0, 0, W, c.canvas.height)
+  c.fillStyle = 'rgba(255,255,255,0.05)'
+  for (let y = 0; y < c.canvas.height; y += 3) c.fillRect(0, y, W, 1)
+
+  // continuous tinted window band (dark, faintly purple) with passengers inside
+  const glass = c.createLinearGradient(0, Q(3.45), 0, Q(2.0))
+  glass.addColorStop(0, '#2a2330')
+  glass.addColorStop(1, '#433a4c')
+  c.fillStyle = glass
+  c.fillRect(P(0.25), Q(3.45), (L - 0.5) * TS, 1.45 * TS)
+  c.fillStyle = 'rgba(14,12,18,0.65)'
+  for (let j = 0; j < 12; j++) {
+    const hx = P(1.5 + rnd() * (L - 3))
+    const hy = Q(2.0 + 0.35 + rnd() * 0.3)
+    c.beginPath()
+    c.arc(hx, hy - 0.3 * TS, 0.17 * TS, 0, Math.PI * 2)
+    c.fill()
+    c.fillRect(hx - 0.26 * TS, hy - 0.12 * TS, 0.52 * TS, Q(2.0) - hy + 0.12 * TS)
+  }
+  // reflections of the sky and station roof
+  c.fillStyle = 'rgba(255,255,255,0.09)'
+  for (let u = 0; u < L; u += 3.2) {
+    c.beginPath()
+    c.moveTo(P(u), Q(2.0))
+    c.lineTo(P(u + 1.0), Q(3.45))
+    c.lineTo(P(u + 1.7), Q(3.45))
+    c.lineTo(P(u + 0.7), Q(2.0))
+    c.fill()
+  }
+  // black window pillars
+  c.fillStyle = '#16151a'
+  for (const o of [5.9, 11.1, 16.1]) c.fillRect(P(o - 0.1), Q(3.45), 0.2 * TS, 1.45 * TS)
+
+  // livery: salmon-pink cant-rail band above the windows and a broad band low on the body
+  c.fillStyle = paint.livery
+  c.fillRect(0, Q(3.78), W, 0.2 * TS)
+  c.fillRect(0, Q(1.72), W, 0.3 * TS)
+
+  // sliding doors: stainless leaves, tall dark windows, black edge seals
+  const o = 0.68 * doorT
+  for (const d of DOOR_OFFSETS) {
+    c.fillStyle = '#121216'
+    c.fillRect(P(d - 0.72), Q(3.5), 1.44 * TS, 2.5 * TS) // the opening (dark when open)
+    for (const l of [d - 0.7 - o, d + o]) {
+      const leaf = c.createLinearGradient(0, Q(3.5), 0, Q(1.0))
+      leaf.addColorStop(0, '#d3d6da')
+      leaf.addColorStop(1, '#b0b4ba')
+      c.fillStyle = leaf
+      c.fillRect(P(l), Q(3.5), 0.7 * TS, 2.5 * TS)
+      c.fillStyle = paint.livery
+      c.fillRect(P(l), Q(1.72), 0.7 * TS, 0.3 * TS)
+      // window with rounded corners
+      const wx = P(l + 0.13)
+      const wy = Q(3.3)
+      const ww = 0.44 * TS
+      const wh = 1.25 * TS
+      c.fillStyle = '#2b2531'
+      c.beginPath()
+      c.roundRect(wx, wy, ww, wh, 0.1 * TS)
+      c.fill()
+      c.strokeStyle = '#0d0d10'
+      c.lineWidth = 2
+      c.stroke()
+      c.fillStyle = '#0d0d10'
+      c.fillRect(l < d ? P(l + 0.64) : P(l), Q(3.5), 0.06 * TS, 2.5 * TS) // rubber seal on the meeting edge
+    }
+    c.strokeStyle = '#0d0d10'
+    c.lineWidth = 3
+    c.strokeRect(P(d - 0.72), Q(3.5), 1.44 * TS, 2.5 * TS)
+  }
+
+  // cab side window
+  const cab = (end: number, s: 1 | -1) => {
+    c.fillStyle = '#1c242e'
+    c.beginPath()
+    c.moveTo(P(end - s * 2.7), Q(TOP - 0.4))
+    c.lineTo(P(end - s * 1.45), Q(TOP - 0.35))
+    c.quadraticCurveTo(P(end - s * 0.55), Q(TOP - 0.7), P(end - s * 0.25), Q(TOP - 1.9))
+    c.lineTo(P(end - s * 2.7), Q(TOP - 1.9))
+    c.closePath()
+    c.fill()
+    c.strokeStyle = paint.accent
+    c.lineWidth = 0.14 * TS
+    c.stroke()
+  }
+  if (nose === 'front') cab(L, 1)
+  if (nose === 'rear') cab(0, -1)
+
+  // train number on the body under the windows, in the two gaps between doors
+  c.fillStyle = '#2a2d33'
+  c.font = `800 ${Math.round(0.22 * TS)}px system-ui, sans-serif`
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  for (const u of [5.9, 16.1]) {
+    c.save()
+    c.translate(P(u), Q(1.86))
+    if (mirror) c.scale(-1, 1)
+    c.fillText(num, 0, 0)
+    c.restore()
+  }
+  c.textAlign = 'left'
+  c.textBaseline = 'alphabetic'
+}
+
+/** One side of a car, painted for the city's trains */
 function drawCarSide(c: CanvasRenderingContext2D, nose: Nose, doorT: number, seed: number, num: string, mirror: boolean) {
+  ;(CITY.train === 'cmrl' ? drawCarSideCmrl : drawCarSideBmrcl)(c, nose, doorT, seed, num, mirror)
+}
+
+/**
+ * Paints one side of a car: livery, windows, doors, cab glass and the train number.
+ * The left side's texture is seen from behind, so its number is painted mirrored to read right.
+ */
+function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number, seed: number, num: string, mirror: boolean) {
   const P = (u: number) => (u - TU0) * TS
   const Q = (y: number) => (TY1 - y) * TS
   const W = c.canvas.width
@@ -1196,7 +1470,7 @@ export class World3D {
 
   // shared materials/geometries
   private M = {
-    shell: new THREE.MeshStandardMaterial({ color: '#cdc6b4', metalness: 0.45, roughness: 0.35 }), // champagne stainless, as CMRL's cars
+    shell: new THREE.MeshStandardMaterial({ color: CITY.train === 'cmrl' ? '#cdc6b4' : '#c8cbd0', metalness: 0.45, roughness: 0.35 }), // stainless: champagne on CMRL's cars
     dark: new THREE.MeshStandardMaterial({ color: '#2f3237', roughness: 0.8 }),
     wheel: new THREE.MeshStandardMaterial({ color: '#1b1d20', metalness: 0.6, roughness: 0.5 }),
     glass: new THREE.MeshStandardMaterial({ color: '#0f151c', metalness: 0.7, roughness: 0.08 }),
@@ -1264,7 +1538,7 @@ export class World3D {
     if (meet && otherLine)
       // the Pink Line is the upper level: Yellow passes under it, Pink passes over Yellow
       // the two stations criss-cross: the other line runs straight through the middle of our platforms
-      this.cross = { at: meet.x + (PLATFORM_FROM + PLATFORM_TO) / 2, line: otherLine, deckY: meet.underground ? 13 : -7.6, stationU: 2 }
+      this.cross = { at: meet.x + (PLATFORM_FROM + PLATFORM_TO) / 2, line: otherLine, deckY: LINE.id === 'pink' ? -7.6 : 13, stationU: 2 }
     LINE_START = STATIONS[0].x - 400
     LINE_END = STATIONS[STATIONS.length - 1].x + 400
     LINE_LEN = LINE_END - LINE_START
@@ -1292,11 +1566,11 @@ export class World3D {
     this.buildViaduct()
     this.buildCity()
     this.depots.forEach((d) => this.buildDepot(d))
-    STATIONS.forEach((st) => this.buildStation(st.x, st.name, st.ta, st.note, st.platforms ?? 2, !!st.underground))
+    STATIONS.forEach((st) => this.buildStation(st.x, st.name, st.local, st.note, st.platforms ?? 2, !!st.underground))
     this.buildSigns()
     this.buildCrossing()
     this.collectCullables()
-    this.train = this.buildTrain(opts.seed ?? 1, STATIONS[STATIONS.length - 1].ta) // the seed picks the train number
+    this.train = this.buildTrain(opts.seed ?? 1, STATIONS[STATIONS.length - 1].local) // the seed picks the train number
     this.scene.add(this.train.group) // ours is outside root: it never turns round
     this.cab = this.buildCab(this.train.group)
     // headlight beam lighting the track ahead (only on our train)
@@ -1307,7 +1581,7 @@ export class World3D {
     this.train.group.add(beam, beam.target)
     this.headBeam = beam
     if (this.passenger) this.saloon = this.buildSaloon(this.train.group)
-    this.other = this.buildTrain(99, STATIONS[0].ta)
+    this.other = this.buildTrain(99, STATIONS[0].local)
     this.other.group.rotation.y = Math.PI
     this.other.group.position.x = OTHER_X
     this.setLamps(this.other, true)
@@ -1869,7 +2143,7 @@ export class World3D {
     blk(2.4, 1.4, 2.4, M.yellow, 108, Y + EAVE - 3.2, craneS)
     blk(0.06, 4, 0.06, M.railing, 108, Y + EAVE - 5.9, craneS, false)
     // the name on the side facing the line, and over the bays
-    const signTex = bilingualTex(d.ta, d.name)
+    const signTex = bilingualTex(d.local, d.name)
     const img = signTex.image as HTMLCanvasElement
     const sw = 34
     const sh = (sw * img.height) / img.width
@@ -1962,7 +2236,7 @@ export class World3D {
 
     // ---- trains: two out on the sidings, one over the pit in the shed ----
     const park = (x: number, frontS: number, y = Y + 0.25) => {
-      const t = this.buildTrain(500 + Math.round(frontS) + x, d.ta)
+      const t = this.buildTrain(500 + Math.round(frontS) + x, d.local)
       this.root.remove(t.group)
       group.add(t.group)
       // a train's cars trail back (to lower distance) from its front
@@ -2050,8 +2324,8 @@ export class World3D {
     const ours: [number, number] = [EDGE_X - 8.3 - 1.5, OTHER_X + 1.65 + 8.3 + 1.5] // our station's width, roof included
     const parts: [number, number][] = above ? [[u0 - L / 2, u0 + L / 2]] : [[u0 - L / 2, ours[0]], [ours[1], u0 + L / 2]]
     add(L, 2.2, 21, M.concrete, u0, deckY - 1.1, 0)
-    const ta = line.stations.find((s) => s.name === 'Jayadeva Hospital')!.ta
-    const tex = bilingualTex(ta, 'Jayadeva Hospital', line.soft)
+    const local = line.stations.find((s) => s.name === 'Jayadeva Hospital')!.local
+    const tex = bilingualTex(local, 'Jayadeva Hospital', line.soft)
     const img = tex.image as HTMLCanvasElement
     for (const sgn of [-1, 1]) {
       const w = sgn * (2.1 + 1.65 + 3.15)
@@ -2085,7 +2359,7 @@ export class World3D {
     if (!this.cross) return
     const line = this.cross.line
     paint = line
-    const model = this.buildTrain(55, line.stations[line.stations.length - 1].ta)
+    const model = this.buildTrain(55, line.stations[line.stations.length - 1].local)
     paint = LINE
     this.setLamps(model, true)
     model.group.traverse((o) => (o.frustumCulled = false))
@@ -2125,14 +2399,14 @@ export class World3D {
       t.u = -t.d * 650
       t.v = VMAX
       t.wait = 15 + this.rand() * 25
-      t.model.setDest(c.line.stations[t.d > 0 ? c.line.stations.length - 1 : 0].ta)
+      t.model.setDest(c.line.stations[t.d > 0 ? c.line.stations.length - 1 : 0].local)
     }
     // left-hand running: facing +x the left-hand track is the -z one
     t.model.group.rotation.y = -t.d * (Math.PI / 2)
     t.model.group.position.set(t.u, c.deckY, -c.at - t.d * 2.1)
   }
 
-  private buildStation(sx: number, name: string, ta: string, note: string | undefined, platforms: number, underground = false) {
+  private buildStation(sx: number, name: string, local: string, note: string | undefined, platforms: number, underground = false) {
     const M = this.M
     const z0 = -(sx + PLATFORM_TO)
     const z1 = -(sx + PLATFORM_FROM)
@@ -2158,7 +2432,7 @@ export class World3D {
     const rx1 = island ? THIRD_X + 4.5 : OEDGE + 8.3
     const rw = rx1 - rx0
     const rcx = (rx0 + rx1) / 2
-    if (underground) this.buildHall(sx, name, ta)
+    if (underground) this.buildHall(sx, name, local)
     else {
       const roof = new THREE.Mesh(new THREE.CylinderGeometry(rw * 1.6, rw * 1.6, len + 8, 48, 1, true, -0.31, 0.62), M.roof)
       roof.rotation.x = -Math.PI / 2
@@ -2191,10 +2465,10 @@ export class World3D {
       this.box(0.05, 2.6, 0.05, M.post, px, 6.6, -(sx - 8), false, false)
     }
 
-    if (!underground) this.buildStreetLevel(name, ta, z0, z1, rw, rcx)
+    if (!underground) this.buildStreetLevel(name, local, z0, z1, rw, rcx)
 
     // name boards hanging over our platform (two-sided); underground the names are on the walls
-    const tex = bilingualTex(ta, name)
+    const tex = bilingualTex(local, name)
     if (!underground) {
     const bw = Math.max(5, Math.min(11, name.length * 0.3 + 2))
     for (const off of [-25, -65]) {
@@ -2236,7 +2510,7 @@ export class World3D {
 
   /**
    * A platform's edge, as painted on the real ones: the yellow edge band with "mind the gap" in red
-   * Tamil, a lime boarding mark at each door of a stopped train, a yellow line to stand behind and,
+   * in the local language, a lime boarding mark at each door of a stopped train, a yellow line to stand behind and,
    * below the street, a terracotta tactile strip. `side` is 1 for our platform (edge on its right,
    * trains running up) and -1 for the other (edge on its left, trains running down). Orange danger
    * stickers go on the third rail's cover alongside.
@@ -2285,7 +2559,7 @@ export class World3D {
    * a cream concourse slung across the whole road under the middle of the station, with an open
    * railed gallery, warm-lit glazing, blue name boards on its fascia and stairs down to each footpath.
    */
-  private buildStreetLevel(name: string, ta: string, z0: number, z1: number, rw: number, rcx: number) {
+  private buildStreetLevel(name: string, local: string, z0: number, z1: number, rw: number, rcx: number) {
     const M = this.M
     const len = z1 - z0
     const zc = (z0 + z1) / 2
@@ -2328,7 +2602,7 @@ export class World3D {
     const pieces: [number, number][] = crossZ !== null && crossZ > cz0 && crossZ < cz1 ? [[cz0, crossZ - 12], [crossZ + 12, cz1]] : [[cz0, cz1]]
     const glaze = glazingTex()
     const railPosts: ((m: THREE.Matrix4) => void)[] = []
-    const sign = streetSignTex(ta, name)
+    const sign = streetSignTex(local, name)
     const sImg = sign.image as HTMLCanvasElement
     const sh = 1.7
     const sw = (sImg.width / sImg.height) * sh
@@ -2432,9 +2706,9 @@ export class World3D {
    * slatted ceiling, glass balustrades round the openings, the ticket gates and a customer-care booth.
    * Both platforms are built the same way, the second turned round about the middle of the station.
    */
-  private buildHall(sx: number, name: string, ta: string) {
+  private buildHall(sx: number, name: string, local: string) {
     for (const m of [1, -1] as const) {
-      const g = this.hallSide(sx, name, ta, m)
+      const g = this.hallSide(sx, name, local, m)
       g.position.set(m > 0 ? 0 : 2 * DECK_CX, 0, -(sx + (PLATFORM_FROM + PLATFORM_TO) / 2))
       g.rotation.y = m > 0 ? 0 : Math.PI
       this.root.add(g)
@@ -2444,7 +2718,7 @@ export class World3D {
   private floorTile: THREE.MeshStandardMaterial | null = null
 
   /** One platform of an underground station and the half of the concourse above it, in the station's own coordinates */
-  private hallSide(sx: number, name: string, ta: string, m: 1 | -1) {
+  private hallSide(sx: number, name: string, local: string, m: 1 | -1) {
     const M = this.M
     if (!this.floorTile) this.floorTile = new THREE.MeshStandardMaterial({ map: speckleTex('#d6c0a6'), roughness: 0.25, metalness: 0.08 })
     const floorTile = this.floorTile
@@ -2587,10 +2861,10 @@ export class World3D {
     B(XB + 2.3, XB + 3.35, 1.1, 1.13, VB, VB + 1.6, M.stainless) // landing plate at the foot
     // the opening over them: stainless bulkhead over the foot, glass balustrade round it upstairs
     B(XB, VX1 + 0.05, 4.3, CONC_FLOOR, VB - 0.04, VB + 0.04, M.stainless, true)
-    const dir = directionTex(num, dest.ta, dest.name, false)
+    const dir = directionTex(num, dest.local, dest.name, false)
     const dw = Math.min(3.4, 0.62 * aspect(dir))
     S(dw, dw / aspect(dir), lit(dir, 0.45), (XB + VX1) / 2, 4.95, VB - 0.05, 0)
-    const out = navySignTex('வெளியேறும் வழி', 'Way out', '↑')
+    const out = navySignTex(CITY.text.wayOut, 'Way out', '↑')
     S(1.9, 1.9 / aspect(out), lit(out, 0.45), (XB + VX1) / 2, 5.1, VB + 0.05, Math.PI)
     B(VX1, VX1 + 0.03, CONC_FLOOR, CONC_FLOOR + 1.1, VA, VB, M.glassRail)
     B(VX1 - 0.03, VX1 + 0.06, CONC_FLOOR + 1.1, CONC_FLOOR + 1.16, VA, VB, M.stainless)
@@ -2604,10 +2878,10 @@ export class World3D {
     for (const off of [-18, -112]) hang(0.5, 0.75, pn, XE - 1.3, 4.35, off)
     const kol = lit(kolamTex(), 0.25)
     for (const off of [-40, -128]) hang(2.4, 0.75, kol, XE - 1.6, 4.35, off)
-    const pid = lit(indicatorTex(dest.ta, 2 + ((sx / 10) % 6 | 0)), 0.55)
+    const pid = lit(indicatorTex(dest.local, 2 + ((sx / 10) % 6 | 0)), 0.55)
     for (const off of [-8, -88]) hang(1.5, 0.64, pid, XB + 3.4, 4.15, off)
     // the station's name along the back wall
-    const nameTex = bilingualTex(ta, name)
+    const nameTex = bilingualTex(local, name)
     const ph = 1.2
     const pw = ph * aspect(nameTex)
     const nameMat = lit(nameTex, 0.3)
@@ -2679,7 +2953,7 @@ export class World3D {
     B(XB, XB + 2.8, CONC_FLOOR, CONC_FLOOR + 2.7, GZ + 2, GZ + 6, M.wallCream, true)
     S(3.4, 1.9, lit(glazingTex(), 0.4), XB + 2.81, CONC_FLOOR + 1.6, GZ + 4, Math.PI / 2)
     B(XB, XB + 2.95, CONC_FLOOR + 2.7, CONC_FLOOR + 3.5, GZ + 1.9, GZ + 6.1, M.navy)
-    const care = navySignTex('வாடிக்கையாளர் சேவை', 'Customer Care')
+    const care = navySignTex(CITY.text.customerCare, 'Customer Care')
     S(2.6, 2.6 / aspect(care), lit(care, 0.4), XB + 2.96, CONC_FLOOR + 3.1, GZ + 3.2, Math.PI / 2)
     S(1.4, 0.75, lit(kolamTex(256, 128), 0.25), XB + 2.96, CONC_FLOOR + 3.1, GZ + 5.3, Math.PI / 2)
     // baggage scanner on the unpaid side
@@ -2755,7 +3029,7 @@ export class World3D {
     this.root.add(diag)
 
     // a train stabled at platform 3, doors shut
-    const stabled = this.buildTrain(77, STATIONS[STATIONS.length - 1].ta)
+    const stabled = this.buildTrain(77, STATIONS[STATIONS.length - 1].local)
     stabled.group.position.set(THIRD_X, 0, -sx)
     this.setLamps(stabled, true)
   }
@@ -2890,8 +3164,8 @@ export class World3D {
       // cab ends: coupler and lamps (mask, windscreen and LED are painted on the nose)
       if (nose !== 'none') {
         const front = nose === 'front'
-        // dark coupler housing under the nose
-        const coupler = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.36, 0.5), M.dark)
+        // coupler housing under the nose: yellow on BMRCL's trains, dark on CMRL's
+        const coupler = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.36, 0.5), CITY.train === 'cmrl' ? M.dark : M.yellow)
         coupler.position.set(front ? CAR_LEN + 0.15 : -0.15, 0.72, 0)
         car.add(coupler)
         const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.36), M.dark)
@@ -2899,11 +3173,13 @@ export class World3D {
         car.add(head)
 
         const lampMatHere = front ? frontLamp : rearLamp
-        // a row of round lamps in each black cluster at the lower corners
-        for (const side of [-0.78, 0.78]) {
-          const l = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.1), lampMatHere)
+        // lamps at the lower corners: slim clusters on BMRCL's trains, a row of round lamps in
+        // each black cluster on CMRL's
+        const cmrl = CITY.train === 'cmrl'
+        for (const side of cmrl ? [-0.78, 0.78] : [-0.84, 0.84]) {
+          const l = new THREE.Mesh(cmrl ? new THREE.PlaneGeometry(0.5, 0.1) : new THREE.PlaneGeometry(0.38, 0.11), lampMatHere)
           l.rotation.y = front ? Math.PI / 2 : -Math.PI / 2
-          l.position.set(front ? CAR_LEN + 0.09 : -0.09, 1.6, side)
+          l.position.set(front ? CAR_LEN + 0.09 : -0.09, cmrl ? 1.6 : 1.45, side)
           car.add(l)
         }
       }
@@ -2980,13 +3256,13 @@ export class World3D {
   // ------------------------------------------------------------------ frame
 
   /**
-   * The LED destination display: the far terminus, or OUT OF SERVICE, alternating Tamil and
+   * The LED destination display: the far terminus, or OUT OF SERVICE, alternating the local language and
    * English every few seconds like the real boards.
    */
   private updateDestination(g: Game) {
     const english = Math.floor(this.t / 4) % 2 === 1
     const end = STATIONS[terminusOf(g.dir)]
-    const t = g.oos ? (english ? 'OUT OF SERVICE' : 'சேவையில் இல்லை') : english ? end.name.split(' (')[0].toUpperCase() : end.ta
+    const t = g.oos ? (english ? 'OUT OF SERVICE' : CITY.text.outOfService) : english ? end.name.split(' (')[0].toUpperCase() : end.local
     if (t === this.destKey) return
     this.destKey = t
     this.train.setDest(t)
@@ -3057,7 +3333,7 @@ export class World3D {
     if (this.other.group.position.x !== (d > 0 ? OTHER_X : 0)) {
       this.other.group.position.x = d > 0 ? OTHER_X : 0
       this.other.group.rotation.y = d > 0 ? Math.PI : 0
-      this.other.setDest(STATIONS[terminusOf(-d as Dir)].ta)
+      this.other.setDest(STATIONS[terminusOf(-d as Dir)].local)
       this.otherZ = frontZ - d * (1400 + this.rand() * 900)
     }
     this.otherZ += 16 * d * dt
@@ -3210,7 +3486,7 @@ export class World3D {
     if (this.saloon) this.saloon.visible = this.camMode === 'saloon'
 
     if (this.camMode === 'cab' || this.camMode === 'saloon') {
-      const base = this.camMode === 'cab' ? EYE : SALOON_EYE
+      const base = this.camMode === 'cab' ? EYE : saloonEye()
       // first person: driver's eye in the cab, with gentle sway that grows with speed
       const sp = Math.min(1, Math.abs(g.v) / 22)
       const swayX = Math.sin(this.t * 1.7) * 0.012 * sp + Math.sin(this.t * 7.3) * 0.004 * sp
@@ -4280,7 +4556,7 @@ export class World3D {
 
   private buildSaloon(train: THREE.Group) {
     const S = new THREE.Group()
-    const z0 = SALOON_CAR * (CAR_LEN + CAR_GAP) // front end of the coach
+    const z0 = saloonCar() * (CAR_LEN + CAR_GAP) // front end of the coach
     const Z = (u: number) => z0 + CAR_LEN - u // car-local distance from its rear end → group z
     const FLOOR = 1.12
     const ROOF = 3.68
@@ -4443,7 +4719,7 @@ export class World3D {
     if (!this.saloon?.visible) return
     // doors slide with the real door state (platform side only)
     const o = 0.68 * g.doorT
-    const z0 = SALOON_CAR * (CAR_LEN + CAR_GAP)
+    const z0 = saloonCar() * (CAR_LEN + CAR_GAP)
     for (const dl of this.saloonDoors) dl.mesh.position.z = z0 + CAR_LEN - (dl.d + dl.dir * (0.35 + o))
     // next-station display
     const pis = this.saloonPis!
@@ -4462,12 +4738,12 @@ export class World3D {
     c.font = '700 20px system-ui, sans-serif'
     c.textBaseline = 'middle'
     c.fillText(g.dwell ? 'This station' : 'Next station', 14, 34)
-    c.font = "700 20px 'Noto Sans Tamil', 'Tamil Sangam MN', system-ui, sans-serif"
-    c.fillText(g.dwell ? 'இந்த நிலையம்' : 'அடுத்த நிலையம்', 14, 64)
+    c.font = `700 20px ${CITY.font}`
+    c.fillText(g.dwell ? CITY.text.thisStation : CITY.text.nextStation, 14, 64)
     c.fillStyle = '#111'
     c.textAlign = 'center'
-    c.font = "700 24px 'Noto Sans Tamil', 'Tamil Sangam MN', system-ui, sans-serif"
-    c.fillText(st.ta, 326, 33, 336)
+    c.font = `700 24px ${CITY.font}`
+    c.fillText(st.local, 326, 33, 336)
     c.font = '600 24px Georgia, serif'
     c.fillText(st.name, 326, 64, 336)
     c.textAlign = 'left'
