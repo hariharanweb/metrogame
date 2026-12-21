@@ -33,7 +33,7 @@ const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 export type Role = 'driver' | 'passenger'
 
-export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId = 'pink'): () => void {
+export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId = 'blue'): () => void {
   const passenger = role === 'passenger'
   setLine(line) // before anything reads the stations
   /** The line's depots, and a line about them for the start screen */
@@ -65,7 +65,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
   <header class="pis">
     <div class="pis-top">
-      <div class="pis-name"><span class="pis-cap" id="hud-cap">Next station</span><b class="kn" id="hud-kn"></b><b id="hud-next"></b></div>
+      <div class="pis-name"><span class="pis-cap" id="hud-cap">Next station</span><b class="ta" id="hud-ta"></b><b id="hud-next"></b></div>
       <div class="pis-box"><span class="pill">Source Station</span><b id="hud-src"></b></div>
       <div class="pis-box"><span class="pill">Destination station</span><b id="hud-dest"></b></div>
       <div class="pis-meta"><span id="hud-clock">00:00</span><span id="hud-due"></span></div>
@@ -292,7 +292,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
       overlay.innerHTML = `
       <div class="ov-card">
         <div class="ov-badge">${esc(LINE.name)} · Passenger</div>
-        <h1>Ride the Metro</h1>
+        <h1>Ride Chennai Metro</h1>
         ${linePicker}
         <p class="ov-sub">Take a seat on the ${esc(LINE.name)} from <b>${esc(STATIONS[0].name)}</b> to <b>${esc(STATIONS[terminusOf(1)].name)}</b> and back.
         The train drives itself (ATO): sit back, look out of the window and listen to the announcements.</p>
@@ -305,7 +305,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
           <div><b>Drag</b> to look around · <b>Scroll</b> to zoom · <b>Double-click</b> / <kbd>F</kbd> to look ahead</div>
           <div><kbd>A</kbd><kbd>D</kbd> Turn your head (hold)</div>
           <div><kbd>C</kbd> Change view: inside the coach / chase / side</div>
-          <div><kbd>L</kbd> Announcements: ಕನ್ನಡ + English / ಕನ್ನಡ / English</div>
+          <div><kbd>L</kbd> Announcements: தமிழ் + English / தமிழ் / English</div>
           <div><kbd>M</kbd> Mute &nbsp; <kbd>P</kbd> Pause</div>
           <div><kbd>N</kbd> Take out your phone: live trip, camera, messages, music, games</div>
         </div>
@@ -317,7 +317,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     overlay.innerHTML = `
       <div class="ov-card">
         <div class="ov-badge">${esc(LINE.name)}</div>
-        <h1>Metro Driver</h1>
+        <h1>Chennai Metro Driver</h1>
         ${linePicker}
         ${depotNote}
         <p class="ov-sub">Take the train from <b>${esc(STATIONS[0].name)}</b> to <b>${esc(STATIONS[terminusOf(1)].name)}</b>, change ends and drive it back.
@@ -341,7 +341,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
           <div><b>Drag</b> to look around / orbit the train · <b>Scroll</b> to zoom · <b>Double-click</b> to reset</div>
           <div><kbd>H</kbd> Horn &nbsp; <kbd>M</kbd> Mute &nbsp; <kbd>P</kbd> Pause</div>
           <div><kbd>V</kbd> Wipers on / off &nbsp; <kbd>G</kbd> Lights on / off</div>
-          <div><kbd>L</kbd> Announcements: ಕನ್ನಡ + English / ಕನ್ನಡ / English</div>
+          <div><kbd>L</kbd> Announcements: தமிழ் + English / தமிழ் / English</div>
         </div>
         <p class="ov-tip">You're in the driver's seat — ${touch ? 'drag' : 'hold <b>A</b>/<b>D</b> or drag'} to rotate the view. Tip: watch the <b>STOP AT</b> distance and hold <b>BRAKE</b> when the BRAKE lamp lights up.</p>
         <button class="primary" data-ov="start">Start driving</button>
@@ -372,8 +372,8 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
       overlay.innerHTML = `
       <div class="ov-card">
         <div class="ov-badge">Arrived at ${esc(here)}</div>
-        <h1>ಧನ್ಯವಾದಗಳು · Thank you</h1>
-        <p class="ov-sub">Thank you for travelling with Namma Metro. Journey time ${fmtTime(g.time)} over ${STATIONS.length - 1} stops.</p>
+        <h1>நன்றி · Thank you</h1>
+        <p class="ov-sub">Thank you for travelling with Chennai Metro. Journey time ${fmtTime(g.time)} over ${STATIONS.length - 1} stops.</p>
         <button class="primary" data-ov="resume">Stay on board · ride back to ${esc(back)}</button>
         <button class="secondary" data-ov="restart">Ride again from the start</button>
         <a href="#/${passenger ? 'play' : 'ride'}/${line}" class="ov-link">${passenger ? 'Drive the train instead →' : 'Ride as a passenger instead →'}</a>
@@ -406,7 +406,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
   function start() {
     sound.start()
-    checkKannadaVoice()
+    checkTamilVoice()
     overlay.hidden = true
     mode = 'running'
   }
@@ -445,7 +445,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     overlay.innerHTML = `
       <div class="ov-card">
         <div class="ov-badge">Got off at ${esc(here)}</div>
-        <h1>ಧನ್ಯವಾದಗಳು · Thank you</h1>
+        <h1>நன்றி · Thank you</h1>
         <p class="ov-sub">You rode the ${esc(LINE.name)} ${stops} stop${stops === 1 ? '' : 's'} from <b>${esc(from)}</b> to <b>${esc(here)}</b> in ${fmtTime(g.time - boarded.time)}. Where next?</p>
         <div class="xfer-opts">${dirs
           .map((d) => {
@@ -482,7 +482,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     start()
     say(g, `Boarded at ${STATIONS[i].name} · towards ${STATIONS[terminusOf(d)].name}`, 'good')
     sound.announce(announcement('bound', i, d), 1.5)
-    phone?.notify('metro', 'Namma Metro', `Welcome aboard · towards ${STATIONS[terminusOf(d)].name}`)
+    phone?.notify('metro', 'Chennai Metro', `Welcome aboard · towards ${STATIONS[terminusOf(d)].name}`)
   }
 
   overlay.addEventListener('click', (e) => {
@@ -602,7 +602,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     if (b) rideAct(b.dataset.ride!)
   })
 
-  // ---------- announcements: Kannada + English, captioned ----------
+  // ---------- announcements: Tamil + English, captioned ----------
   const caption = $('#caption')
   sound.onCaption = (line) => {
     caption.hidden = !line
@@ -611,8 +611,8 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     caption.className = `caption ${line.lang}`
   }
   const LANG_MODES: { langs: Lang[]; label: string; short: string }[] = [
-    { langs: ['kn', 'en'], label: 'ಕನ್ನಡ + English', short: 'ಕ + En' },
-    { langs: ['kn'], label: 'ಕನ್ನಡ only', short: 'ಕನ್ನಡ' },
+    { langs: ['ta', 'en'], label: 'தமிழ் + English', short: 'த + En' },
+    { langs: ['ta'], label: 'தமிழ் only', short: 'தமிழ்' },
     { langs: ['en'], label: 'English only', short: 'En' },
   ]
   let langMode = Math.max(0, LANG_MODES.findIndex((m) => m.label === prefs.announce))
@@ -623,14 +623,14 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     prefs.announce = LANG_MODES[langMode].label
     say(g, `Announcements: ${LANG_MODES[langMode].label}`, 'info')
   }
-  // let the driver know once if the system has no Kannada voice (captions still show)
+  // let the driver know once if the system has no Tamil voice (captions still show)
   let knChecked = false
-  const checkKannadaVoice = () => {
+  const checkTamilVoice = () => {
     if (knChecked || typeof speechSynthesis === 'undefined' || !speechSynthesis.getVoices().length) return
     knChecked = true
-    if (!sound.voiceFor('kn')) say(g, 'No Kannada voice on this device: Kannada announcements are shown as captions', 'warn')
+    if (!sound.voiceFor('ta')) say(g, 'No Tamil voice on this device: Tamil announcements are shown as captions', 'warn')
   }
-  if (typeof speechSynthesis !== 'undefined') speechSynthesis.addEventListener('voiceschanged', checkKannadaVoice)
+  if (typeof speechSynthesis !== 'undefined') speechSynthesis.addEventListener('voiceschanged', checkTamilVoice)
 
   // ---------- BRAKE: applied only while held ----------
   const brakeBtn = $('[data-hold="brake"]')
@@ -738,7 +738,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
   const el = {
     next: $('#hud-next'),
-    kn: $('#hud-kn'),
+    ta: $('#hud-ta'),
     cap: $('#hud-cap'),
     clock: $('#hud-clock'),
     clock2: $('#hud-clock2'),
@@ -800,11 +800,11 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     const shown = g.dwell ? STATIONS[g.dwell.station] : st
     if (g.oos) {
       text(el.cap, 'This train is')
-      text(el.kn, 'ಸೇವೆಯಲ್ಲಿಲ್ಲ')
+      text(el.ta, 'சேவையில் இல்லை')
       text(el.next, 'Out of service')
     } else {
       text(el.cap, g.dwell ? 'This station' : 'Next station')
-      text(el.kn, shown.kn)
+      text(el.ta, shown.ta)
       text(el.next, shown.name)
     }
     text(el.src, STATIONS[originOf(g.dir)].name)
@@ -978,7 +978,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
       const wasX = g.x
       update(g, dt)
       // passing the junction where a depot's ramp leaves the line
-      for (const d of depots) if ((wasX - d.ramp) * (g.x - d.ramp) < 0) say(g, `Passing ${d.name} · ${d.kn}`, 'info')
+      for (const d of depots) if ((wasX - d.ramp) * (g.x - d.ramp) < 0) say(g, `Passing ${d.name} · ${d.ta}`, 'info')
       handleEvents(g.events)
       g.events.length = 0
       if (g.overspeed) {
@@ -1053,7 +1053,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     raf = requestAnimationFrame(frame)
   }
 
-  // ---------- changing lines at an interchange (Jayadeva Hospital) ----------
+  // ---------- changing lines at an interchange ----------
   const rideXfer = $('#ride-xfer')
   const drvXfer = $('#drv-xfer')
   const drvLang = $('#drv-lang')
@@ -1107,7 +1107,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     say(g, `Changed from the ${xfer.from} at ${STATIONS[xfer.station].name}`, 'good')
     sound.announce(announcement('bound', xfer.station, g.dir), 1.5)
     if (xfer.phone) phone?.toggle(true)
-    phone?.notify('metro', 'Namma Metro', `Welcome to the ${LINE.name} · towards ${STATIONS[terminusOf(g.dir)].name}`)
+    phone?.notify('metro', 'Chennai Metro', `Welcome to the ${LINE.name} · towards ${STATIONS[terminusOf(g.dir)].name}`)
   } else showStart()
   raf = requestAnimationFrame(frame)
 
@@ -1115,7 +1115,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     cancelAnimationFrame(raf)
     window.removeEventListener('keydown', onKey)
     window.removeEventListener('keydown', onFpsKey)
-    if (typeof speechSynthesis !== 'undefined') speechSynthesis.removeEventListener('voiceschanged', checkKannadaVoice)
+    if (typeof speechSynthesis !== 'undefined') speechSynthesis.removeEventListener('voiceschanged', checkTamilVoice)
     sound.onCaption = null
     window.removeEventListener('keydown', onBrakeKey)
     window.removeEventListener('keyup', onBrakeKey)

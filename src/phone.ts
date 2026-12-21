@@ -7,7 +7,7 @@
 export interface Trip {
   line: string
   accent: string
-  stations: { name: string; kn: string }[]
+  stations: { name: string; ta: string }[]
   /** Station the train is heading for */
   next: number
   /** Station the train is standing at, if any */
@@ -323,11 +323,11 @@ export class Phone {
   private metroApp(r: HTMLElement) {
     const t0 = this.trip()
     r.innerHTML = `
-      <header class="ph-head"><b>Namma Metro</b><small>${esc(t0.line)}</small></header>
-      <div class="m-now"><small class="m-cap"></small><b class="m-next"></b><span class="m-kn"></span>
+      <header class="ph-head"><b>Chennai Metro</b><small>${esc(t0.line)}</small></header>
+      <div class="m-now"><small class="m-cap"></small><b class="m-next"></b><span class="m-ta"></span>
         <div class="m-stats"><div><small>ETA</small><b class="m-eta"></b></div><div><small>SPEED</small><b class="m-speed"></b></div><div><small>TO</small><b class="m-dest"></b></div></div>
       </div>
-      <ol class="m-list">${t0.stations.map((s) => `<li><i></i><span>${esc(s.name)}<small>${esc(s.kn)}</small></span></li>`).join('')}</ol>`
+      <ol class="m-list">${t0.stations.map((s) => `<li><i></i><span>${esc(s.name)}<small>${esc(s.ta)}</small></span></li>`).join('')}</ol>`
     const items = [...r.querySelectorAll<HTMLElement>('.m-list li')]
     let last = -1
     const draw = () => {
@@ -335,7 +335,7 @@ export class Phone {
       const at = t.here ?? t.next
       r.querySelector('.m-cap')!.textContent = t.oos ? 'This train is' : t.here !== null ? 'Now at' : 'Next station'
       r.querySelector('.m-next')!.textContent = t.oos ? 'Not in service' : t.stations[at].name
-      r.querySelector('.m-kn')!.textContent = t.oos ? '' : t.stations[at].kn
+      r.querySelector('.m-ta')!.textContent = t.oos ? '' : t.stations[at].ta
       r.querySelector('.m-eta')!.textContent = t.here !== null ? 'Here' : t.eta === null ? '—' : t.eta > 0 ? fmtEta(t.eta) : 'Now'
       r.querySelector('.m-speed')!.textContent = `${Math.round(t.kmh)}`
       r.querySelector('.m-dest')!.textContent = t.dest
@@ -530,7 +530,7 @@ export class Phone {
         <div class="st-group"><small>WALLPAPER</small><div class="st-walls">${WALLPAPERS.map((w, i) => `<button data-w="${i}" class="${i === this.wall ? 'on' : ''}" style="background:${w}"></button>`).join('')}</div></div>
         <div class="st-group">
           <label class="st-row">Do Not Disturb<input type="checkbox" data-s="dnd" ${this.dnd ? 'checked' : ''}></label>
-          <div class="st-row">Wi-Fi<span>Namma Metro Free Wi-Fi</span></div>
+          <div class="st-row">Wi-Fi<span>Chennai Metro Free Wi-Fi</span></div>
           <div class="st-row">Battery<span>${this.battery}%</span></div>
         </div>
         <div class="st-group">
@@ -565,7 +565,7 @@ export class Phone {
   /** Trip events from the game: arrivals, departures, the end of the line */
   event(e: 'arrive' | 'depart' | 'terminus') {
     const t = this.trip()
-    if (e === 'arrive' && t.here !== null) this.notify('metro', 'Namma Metro', `Now at ${t.stations[t.here].name}`)
+    if (e === 'arrive' && t.here !== null) this.notify('metro', 'Chennai Metro', `Now at ${t.stations[t.here].name}`)
     this.chat.event(e)
   }
 

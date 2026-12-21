@@ -91,17 +91,17 @@ export class Sound {
   }
 
   /** Which languages the announcer uses */
-  langs: Lang[] = ['kn', 'en']
+  langs: Lang[] = ['ta', 'en']
   /** Called with each line as it starts being read out, and with null when the announcement ends */
   onCaption: ((line: Line | null) => void) | null = null
   private announceTimer = 0
 
-  /** Best installed voice for a language (Kannada: kn-IN; English: Indian English if present). */
+  /** Best installed voice for a language (Tamil: ta-IN; English: Indian English if present). */
   voiceFor(lang: Lang): SpeechSynthesisVoice | null {
     if (typeof speechSynthesis === 'undefined') return null
     const vs = speechSynthesis.getVoices()
     const l = (v: SpeechSynthesisVoice) => v.lang.toLowerCase().replace('_', '-')
-    if (lang === 'kn') return vs.find((v) => l(v).startsWith('kn')) ?? null
+    if (lang === 'ta') return vs.find((v) => l(v).startsWith('ta')) ?? null
     return vs.find((v) => l(v) === 'en-in') ?? vs.find((v) => l(v).startsWith('en')) ?? null
   }
 
@@ -126,7 +126,7 @@ export class Sound {
         const u = new SpeechSynthesisUtterance(line.text)
         u.voice = voice
         u.lang = voice.lang
-        u.rate = line.lang === 'kn' ? 0.95 : 0.92
+        u.rate = line.lang === 'ta' ? 0.95 : 0.92
         u.volume = 0.9
         u.onstart = () => this.onCaption?.(line)
         if (i === chosen.length - 1) u.onend = () => window.setTimeout(() => this.onCaption?.(null), 1200)

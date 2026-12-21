@@ -115,7 +115,7 @@ a.primary { display: block; text-align: center; text-decoration: none; box-sizin
 .pis-name { display: flex; flex-direction: column; justify-content: center; align-items: center; background: var(--line-soft, #f2a7c8); border-radius: 4px; padding: 4px 8px; min-width: 0; flex: 1.3; max-width: 360px; gap: 3px; }
 .pis-name .pis-cap { font: 700 9px system-ui, sans-serif; color: #7a1d4c; text-transform: uppercase; letter-spacing: .08em; }
 .pis-name b { background: #fff; border-radius: 3px; width: 100%; text-align: center; font: 600 14px Georgia, serif; color: #111; padding: 1px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pis-name b.kn { font: 700 14px 'Noto Sans Kannada', 'Kannada Sangam MN', system-ui, sans-serif; }
+.pis-name b.ta { font: 700 14px 'Noto Sans Tamil', 'Tamil Sangam MN', system-ui, sans-serif; }
 .pis-box { display: flex; flex-direction: column; background: #fff; color: #1b1b1f; border-radius: 6px; overflow: hidden; min-width: 0; flex: 1; max-width: 320px; }
 .pis-box .pill { background: var(--line, #e889b5); color: var(--line-ink, #fff); font-size: 11px; font-weight: 700; text-align: center; padding: 2px 8px; letter-spacing: .02em; }
 .pis-box b { font-family: Georgia, serif; font-weight: 600; font-size: 16px; text-align: center; padding: 3px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -246,7 +246,7 @@ kbd { display: inline-block; font: 600 11px ui-monospace, Menlo, monospace; back
 
 /* announcement caption, like the scrolling text on the in-train displays */
 .caption { position: absolute; left: 50%; top: 185px; transform: translateX(-50%); max-width: min(720px, 92vw); background: rgba(10,12,16,.82); color: #ffb347; border: 1px solid #3a3f47; border-left: 4px solid var(--livery, #e2728f); border-radius: 6px; padding: 8px 14px; font: 600 15px/1.35 system-ui, sans-serif; text-align: center; pointer-events: none; z-index: 5; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
-.caption.kn { font-family: 'Noto Sans Kannada', 'Kannada Sangam MN', system-ui, sans-serif; font-size: 17px; }
+.caption.ta { font-family: 'Noto Sans Tamil', 'Tamil Sangam MN', system-ui, sans-serif; font-size: 17px; }
 .caption[hidden] { display: none; }
 
 /* train symbol on the route display, riding over the chevrons */
@@ -359,7 +359,7 @@ kbd { display: inline-block; font: 600 11px ui-monospace, Menlo, monospace; back
 .m-now { margin: 0 12px; padding: 12px 14px; border-radius: 16px; background: var(--line, #e5428c); color: var(--line-ink, #fff); display: flex; flex-direction: column; flex: none; }
 .m-now small { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; opacity: .85; }
 .m-now b.m-next { font-size: 21px; line-height: 1.15; }
-.m-kn { font-size: 13px; opacity: .9; font-family: 'Noto Sans Kannada', 'Kannada Sangam MN', system-ui, sans-serif; }
+.m-ta { font-size: 13px; opacity: .9; font-family: 'Noto Sans Tamil', 'Tamil Sangam MN', system-ui, sans-serif; }
 .m-stats { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 6px; margin-top: 10px; }
 .m-stats div { background: rgba(0,0,0,.15); border-radius: 10px; padding: 5px 8px; display: flex; flex-direction: column; min-width: 0; }
 .m-stats b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -709,7 +709,7 @@ kbd { display: inline-block; font: 600 11px ui-monospace, Menlo, monospace; back
   .pis-top { gap: 6px; }
   .pis-name { padding: 3px 6px; gap: 2px; }
   .pis-name .pis-cap { font-size: 8px; }
-  .pis-name b, .pis-name b.kn { font-size: 12px; }
+  .pis-name b, .pis-name b.ta { font-size: 12px; }
   .pis-box .pill { font-size: 9px; padding: 1px 6px; }
   .pis-box b { font-size: 13px; padding: 2px 6px; }
   .pis-meta #hud-clock { font-size: 15px; }
@@ -726,7 +726,7 @@ kbd { display: inline-block; font: 600 11px ui-monospace, Menlo, monospace; back
   .toasts .toast:not(:nth-last-child(-n+2)) { display: none; }
   .prompt { font-size: 13px; padding: 7px 12px; white-space: normal; text-align: center; width: max-content; max-width: 88vw; }
   .caption { font-size: 13px; padding: 6px 10px; }
-  .caption.kn { font-size: 14px; }
+  .caption.ta { font-size: 14px; }
 
   /* driver console: small dials, the main controls only until More is tapped */
   .game:not(.passenger) .console { gap: 6px; padding: 6px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
