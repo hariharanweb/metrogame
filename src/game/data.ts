@@ -2,7 +2,7 @@ import { CITIES, type City, type CityInfo } from './cities'
 
 export interface Station {
   name: string
-  /** Name in the city's own language (Kannada, Tamil), as on the in-train and platform boards */
+  /** Name in the city's own language (Kannada, Tamil, Marathi), as on the in-train and platform boards */
   local: string
   /** Where the front of the train should stop, in metres along the line */
   x: number
@@ -33,7 +33,7 @@ export type Dir = 1 | -1
 export const terminusOf = (dir: Dir) => (dir > 0 ? LAST : 0)
 export const originOf = (dir: Dir) => (dir > 0 ? 0 : LAST)
 
-// Train: 6 coaches (137 m) in Bengaluru, 4 (91 m) in Chennai; set with the line (setLine)
+// Train: 6 coaches (137 m) in Bengaluru, 4 (91 m) in Chennai, 6 or 4 in Mumbai, 2 (45 m) on its monorail; set with the line (setLine)
 export let CARS = 6
 export const CAR_LEN = 22
 export const CAR_GAP = 1
@@ -82,7 +82,11 @@ export interface Curve {
 export type BlrLineId = 'purple' | 'green' | 'yellow' | 'pink' | 'blue' | 'orange' | 'red' | 'grey' | 'black'
 export type ChnLineId = 'chn-blue' | 'chn-green' | 'chn-purple' | 'chn-orange' | 'chn-red'
 export type ChsLineId = 'chs-north' | 'chs-west' | 'chs-south' | 'chs-northwest' | 'chs-mrts'
-export type LineId = BlrLineId | ChnLineId | ChsLineId
+export type MumLineId = 'mum-blue' | 'mum-yellow' | 'mum-aqua' | 'mum-green' | 'mum-green11' | 'mum-orange' | 'mum-pink' | 'mum-red' | 'mum-gold'
+export type MbsLineId =
+  | 'mbs-western' | 'mbs-dahanu' | 'mbs-central' | 'mbs-kasara' | 'mbs-khopoli' | 'mbs-harbour' | 'mbs-goregaon'
+  | 'mbs-trans' | 'mbs-vashi' | 'mbs-port' | 'mbs-vasai' | 'mbs-roha'
+export type LineId = BlrLineId | ChnLineId | ChsLineId | MumLineId | 'mono' | MbsLineId
 
 /** CMRL's royal blue: the cab ends and the stripes along every train */
 export const CMRL_BLUE = '#1e4fc8'
@@ -132,6 +136,12 @@ export interface Line {
   depots: Depot[]
   /** Runs at ground level on a ballasted bed, not on a viaduct (the suburban lines) */
   atGrade?: boolean
+  /** The line this is a section or branch of: what boards at other lines' stations call it */
+  group?: { name: string; local: string }
+  /** Runs astride a concrete beam instead of on rails (the Mumbai Monorail) */
+  mono?: boolean
+  /** Coaches per train, where it differs from the rest of the city's */
+  cars?: number
 }
 
 function rng(seed: number) {
@@ -1026,15 +1036,800 @@ const CHS_DEPOTS: Record<ChsLineId, Depot[]> = {
   'chs-mrts': [{ name: 'Velachery Car Shed', local: 'வேளச்சேரி பணிமனை', near: 'Velachery' }],
 }
 
+// Mumbai Metro, after the Maha Mumbai Metro network diagram and the line articles on Wikipedia,
+// with the Marathi names. Lines that share a colour and run end to end are one line here, as on
+// the diagram: Yellow is 2A + 2B, Green 10 + 4A + 4, Orange 5 + 12, Red 9 + 7 + 7A. They include
+// the parts still being built or only proposed. Lines 13 and 14 are left out: their stations
+// haven't been published in full. Station positions are the real chainages where the articles give
+// them (Blue, Pink, Red, most of Yellow, Line 10); the rest are spread over the line's length.
+
+/** [English name, Marathi name, metres along the line, 1 if underground] */
+type StopAt = [string, string, number, 1?]
+const at = (list: StopAt[]): Station[] => list.map(([name, local, x, u]) => ({ name, local, x, ...(u ? { underground: true } : {}) }))
+
+function route(id: LineId, name: string, local: string, colours: Pick<Line, 'accent' | 'livery' | 'soft' | 'ink'>, stations: Station[], seed: number): LineDef {
+  return { id, name, local, ...colours, stations, ...autoRoute(stations, seed), depots: [] }
+}
+
+const MUM_LINES: Record<MumLineId, LineDef> = {
+  // Blue Line (Line 1), Versova → Ghatkopar: 12 stations, 10.8 km, elevated; the only one with 4-coach trains
+  'mum-blue': {
+    ...route(
+    'mum-blue',
+    'Blue Line',
+    'निळी मार्गिका',
+    { accent: '#1d7fd0', livery: '#1d7fd0', soft: '#a8d0f0', ink: '#ffffff' },
+    at([
+      ['Versova', 'वर्सोवा', 0],
+      ['D N Nagar', 'डी.एन. नगर', 955],
+      ['Azad Nagar', 'आझाद नगर', 1751],
+      ['Andheri', 'अंधेरी', 3111],
+      ['Western Express Highway', 'पश्चिम द्रुतगती महामार्ग', 4118],
+      ['Chakala (J. B. Nagar)', 'चकाला (जे.बी. नगर)', 5382],
+      ['Airport Road', 'विमानतळ रस्ता', 6107],
+      ['Marol Naka', 'मरोळ नाका', 6705],
+      ['Saki Naka', 'साकी नाका', 7780],
+      ['Asalpha', 'असल्फा', 8903],
+      ['Jagruti Nagar', 'जागृती नगर', 9765],
+      ['Ghatkopar', 'घाटकोपर', 10821],
+    ]),
+    701,
+    ),
+    cars: 4,
+  },
+
+  // Yellow Line (Lines 2A and 2B), Dahisar (East) → Mandale: 37 stations, 41.2 km, elevated
+  'mum-yellow': route(
+    'mum-yellow',
+    'Yellow Line',
+    'पिवळी मार्गिका',
+    { accent: '#f5c518', livery: '#f5c518', soft: '#fbe597', ink: '#2a2000' },
+    at([
+      ['Dahisar (East)', 'दहिसर (पूर्व)', 0],
+      ['Anand Nagar', 'आनंद नगर', 711],
+      ['Kandarpada', 'कांदरपाडा', 2423],
+      ['Mandapeshwar', 'मंडपेश्वर', 3383],
+      ['Eksar', 'एकसर', 4468],
+      ['Borivali (West)', 'बोरीवली (पश्चिम)', 5538],
+      ['Shimpoli', 'शिंपोली', 6466],
+      ['Kandivli (West)', 'कांदिवली (पश्चिम)', 7572],
+      ['Dahanukarwadi', 'डहाणूकरवाडी', 8200],
+      ['Valnai-Meeth Chowky', 'वळनई-मीठ चौकी', 9536],
+      ['Malad (West)', 'मालाड (पश्चिम)', 10846],
+      ['Lower Malad', 'लोअर मालाड', 12243],
+      ['Bangur Nagar', 'बांगूर नगर', 13183],
+      ['Goregaon (West)', 'गोरेगाव (पश्चिम)', 14456],
+      ['Oshiwara', 'ओशिवरा', 15469],
+      ['Lower Oshiwara', 'लोअर ओशिवरा', 16433],
+      ['Andheri (West)', 'अंधेरी (पश्चिम)', 17579],
+      ['Hare Ram Hare Krishna Mandir - Juhu', 'हरे राम हरे कृष्ण मंदिर - जुहू', 18638],
+      ['Prem Nagar', 'प्रेम नगर', 20303],
+      ['Indira Nagar (Vile Parle)', 'इंदिरा नगर (विलेपार्ले)', 20940],
+      ['Nanavati Hospital', 'नानावटी रुग्णालय', 21903],
+      ['Khira Nagar', 'खिरा नगर', 23509],
+      ['Saraswat Nagar', 'सारस्वत नगर', 24466],
+      ['National College (Bandra)', 'नॅशनल कॉलेज (वांद्रे)', 25559],
+      ['Bandra', 'वांद्रे', 26700],
+      ['Income Tax Office', 'आयकर कार्यालय', 28914],
+      ['ILFS', 'आयएलएफएस', 30188],
+      ['MTNL', 'एमटीएनएल', 30893],
+      ['SG Barve Marg', 'एसजी बर्वे मार्ग', 32720],
+      ['Kurla (East)', 'कुर्ला (पूर्व)', 33750],
+      ['Eastern Express Highway', 'पूर्व द्रुतगती महामार्ग', 34850],
+      ['Chembur', 'चेंबूर', 35850],
+      ['Diamond Garden', 'डायमंड गार्डन', 36650],
+      ['Chhatrapati Shivaji Maharaj Chowk', 'छत्रपती शिवाजी महाराज चौक', 37550],
+      ['Deonar', 'देवनार', 38650],
+      ['Mankhurd', 'मानखुर्द', 40000],
+      ['Maharashtranagar Mandale', 'महाराष्ट्रनगर मंडाळे', 41220],
+    ]),
+    702,
+  ),
+
+  // Aqua Line (Line 3), Aarey JVLR → Cuffe Parade: 27 stations, 33.5 km, underground but for Aarey.
+  // The real trains have 8 coaches; the platforms here are built for 6
+  'mum-aqua': route(
+    'mum-aqua',
+    'Aqua Line',
+    'ॲक्वा मार्गिका',
+    { accent: '#12a5b5', livery: '#12a5b5', soft: '#9fdfe6', ink: '#ffffff' },
+    stops([
+      ['Aarey JVLR', 'आरे जे.व्ही.एल.आर.'],
+      ['SEEPZ', 'सीप्झ', U],
+      ['MIDC - Andheri', 'एम.आय.डी.सी. - अंधेरी', U],
+      ['Marol Naka', 'मरोळ नाका', U],
+      ['CSMI Airport - T2', 'छत्रपती शिवाजी महाराज आं. विमानतळ - T2', U],
+      ['Sahar Road', 'सहार रोड', U],
+      ['CSMI Airport - T1', 'छत्रपती शिवाजी महाराज आं. विमानतळ - T1', U],
+      ['Santacruz Metro', 'सांताक्रुझ मेट्रो', U],
+      ['Bandra Colony', 'वांद्रे कॉलनी', U],
+      ['Bandra Kurla Complex', 'वांद्रे कुर्ला कॉम्प्लेक्स', U],
+      ['Dharavi', 'धारावी', U],
+      ['Shitaladevi Mandir', 'शितलादेवी मंदिर', U],
+      ['Dadar Metro', 'दादर मेट्रो', U],
+      ['Siddhivinayak', 'सिद्धिविनायक', U],
+      ['Worli', 'वरळी', U],
+      ['Acharya Atre Chowk', 'आचार्य अत्रे चौक', U],
+      ['Science Centre', 'विज्ञान केंद्र', U],
+      ['Mahalaxmi Metro', 'महालक्ष्मी मेट्रो', U],
+      ['Jagannath Shankar Sheth Metro', 'जगन्नाथ शंकरशेठ मेट्रो', U],
+      ['Grant Road', 'ग्रँट रोड', U],
+      ['Girgaon', 'गिरगाव', U],
+      ['Kalbadevi', 'काळबादेवी', U],
+      ['CSMT Metro', 'छत्रपती शिवाजी महाराज टर्मिनस मेट्रो', U],
+      ['Hutatma Chowk', 'हुतात्मा चौक', U],
+      ['Churchgate', 'चर्चगेट', U],
+      ['Vidhan Bhavan', 'विधान भवन', U],
+      ['Cuffe Parade', 'कफ परेड', U],
+    ], 33450, 703),
+    753,
+  ),
+
+  // Green Line (Lines 10, 4A and 4), Mira Road → Thane → Wadala: 38 stations, 44.6 km
+  'mum-green': route(
+    'mum-green',
+    'Green Line',
+    'हिरवी मार्गिका',
+    { accent: '#2fa84f', livery: '#2fa84f', soft: '#a9e0b7', ink: '#ffffff' },
+    [
+    ...at([
+      ['Shivaji Chowk (Mira Road)', 'शिवाजी चौक (मिरा रोड)', 0],
+      ['Kashimira', 'काशिमिरा', 873],
+      ['Varsova Char Phata', 'वर्सोवा चार फाटा', 3558],
+      ['Gaimukh Reti Bandar', 'गायमुख रेती बंदर', 7900],
+      ['Gaimukh', 'गायमुख', 9371],
+      ['Gowniwada', 'गोवनीवाडा', 10811],
+    ]),
+    ...stops([
+      ['Kasarvadavali', 'कासारवडवली'],
+      ['Vijay Garden', 'विजय गार्डन'],
+      ['Dongripada', 'डोंगरीपाडा'],
+      ['Tikuji-ni-wadi', 'टिकूजी-नी-वाडी'],
+      ['Manpada (Thane)', 'मानपाडा (ठाणे)'],
+      ['Kapurbawdi', 'कापूरबावडी'],
+      ['Majiwada', 'माजिवडा'],
+      ['Cadbury Junction', 'कॅडबरी जंक्शन'],
+      ['Mahapalika Marg', 'महापालिका मार्ग'],
+      ['RTO Thane', 'आरटीओ ठाणे'],
+      ['Teen Haath Naka (Thane)', 'तीन हात नाका (ठाणे)'],
+      ['Mulund Naka', 'मुलुंड नाका'],
+      ['Mulund Fire Station', 'मुलुंड अग्निशमन केंद्र'],
+      ['Sonapur', 'सोनापूर'],
+      ['Shangrila', 'शांग्रीला'],
+      ['Bhandup', 'भांडुप'],
+      ['Bhandup Mahapalika', 'भांडुप महापालिका'],
+      ['Naval Housing', 'नौदल गृहनिर्माण'],
+      ['Gandhi Nagar (Kanjurmarg)', 'गांधी नगर (कांजुर मार्ग)'],
+      ['Surya Nagar', 'सूर्य नगर'],
+      ['Vikhroli', 'विक्रोळी'],
+      ['Godrej Company', 'गोदरेज कंपनी'],
+      ['Shreyas Cinema', 'श्रेयस सिनेमा'],
+      ['Laxmi Nagar (Ghatkopar)', 'लक्ष्मी नगर (घाटकोपर)'],
+      ['Pant Nagar', 'पंत नगर'],
+      ['Garodia Nagar', 'गरोडिया नगर'],
+      ['Amar Mahal Junction', 'अमर महल जंक्शन'],
+      ['Siddharth Colony', 'सिद्धार्थ कॉलनी'],
+      ['Suman Nagar', 'सुमन नगर'],
+      ['Anik Nagar Bus Depot', 'आणिक नगर बस आगार'],
+      ['Wadala Truck Terminal', 'वडाळा ट्रक टर्मिनल'],
+      ['Bhakti Park (Wadala)', 'भक्ती पार्क (वडाळा)'],
+    ], 32320, 704).map((s) => ({ ...s, x: s.x + 12250 })),
+    ],
+    754,
+  ),
+
+  // Line 11, the Green Line's southern extension, Anik Nagar → SPM Circle: 15 stations, 18 km, underground
+  'mum-green11': route(
+    'mum-green11',
+    'Green Line 11',
+    'हिरवी ११ मार्गिका',
+    { accent: '#1f7f45', livery: '#1f7f45', soft: '#a3d3b5', ink: '#ffffff' },
+    stops([
+      ['Anik Nagar Bus Depot', 'आणिक नगर बस आगार'],
+      ['CGS Colony', 'सीजीएस कॉलनी', U],
+      ['Ganesh Nagar', 'गणेश नगर', U],
+      ['BPT Hospital', 'बीपीटी हॉस्पिटल', U],
+      ['Sewri', 'शिवडी', U],
+      ['Hay Bunder', 'गवत बंदर', U],
+      ['Coal Bunder', 'कोळसा बंदर', U],
+      ['Reay Road', 'रे रोड', U],
+      ['Byculla', 'भायखळा', U],
+      ['Nagpada Junction', 'नागपाडा जंक्शन', U],
+      ['Bhendi Bazaar', 'भेंडी बाजार', U],
+      ['Crawford Market', 'क्रॉफर्ड मार्केट', U],
+      ['CSMT Metro', 'छत्रपती शिवाजी महाराज टर्मिनस मेट्रो', U],
+      ['Horniman Circle', 'हॉर्निमन सर्कल', U],
+      ['SPM Circle', 'एस.पी.एम. सर्कल', U],
+    ], 18000, 705),
+    755,
+  ),
+
+  // Orange Line (Lines 5 and 12), Kapurbawdi → Bhiwandi → Kalyan → Amandoot: 34 stations, 45.3 km
+  'mum-orange': route(
+    'mum-orange',
+    'Orange Line',
+    'नारिंगी मार्गिका',
+    { accent: '#ee7d1e', livery: '#ee7d1e', soft: '#f9c79c', ink: '#2a1300' },
+    stops([
+      ['Kapurbawdi', 'कापूरबावडी'],
+      ['Balkum Naka', 'बाळकुम नाका'],
+      ['Kasheli', 'कशेळी'],
+      ['Kalher', 'काल्हेर'],
+      ['Purna', 'पूर्णा'],
+      ['Anjur Phata', 'अंजूर फाटा'],
+      ['Dhamankar Naka', 'धामणकर नाका'],
+      ['Bhiwandi', 'भिवंडी', U],
+      ['Gopal Nagar', 'गोपाळ नगर'],
+      ['Temghar', 'टेमघर'],
+      ['Rajnouli Village', 'रांजणोली गाव'],
+      ['Govegaon MIDC', 'गोवेगाव एमआयडीसी'],
+      ['Kongaon', 'कोनगाव'],
+      ['Durgadi Fort', 'दुर्गाडी किल्ला'],
+      ['Sahajanand Chowk', 'सहजानंद चौक'],
+      ['Kalyan Railway Station', 'कल्याण रेल्वे स्थानक'],
+      ['Kalyan APMC', 'कल्याण एपीएमसी'],
+      ['Ganesh Nagar (Kalyan)', 'गणेश नगर (कल्याण)'],
+      ['Pisavali Gaon', 'पिसवली गाव'],
+      ['Golavali', 'गोळवली'],
+      ['Dombivali MIDC', 'डोंबिवली एमआयडीसी'],
+      ['Sagaon', 'सागाव'],
+      ['Sonarpada', 'सोनारपाडा'],
+      ['Manpada (Dombivali East)', 'मानपाडा (डोंबिवली पूर्व)'],
+      ['Hedutane', 'हेदुटणे'],
+      ['Kolegaon', 'कोळेगाव'],
+      ['Nilaje Gaon', 'निळजे गाव'],
+      ['Vadavali', 'वडवली'],
+      ['Bale', 'बाळे'],
+      ['Waklan', 'वाकळण'],
+      ['Turbhe (Taloja)', 'तुर्भे (तळोजा)'], // not the Trans-Harbour Line's Turbhe
+      ['Pisarve Depot', 'पिसार्वे आगार'],
+      ['Pisarve', 'पिसार्वे'],
+      ['Amandoot', 'अमनदूत'],
+    ], 45300, 706),
+    756,
+  ),
+
+  // Pink Line (Line 6), Swami Samarth Nagar → Vikhroli EEH: 13 stations, 13.2 km, elevated
+  'mum-pink': route(
+    'mum-pink',
+    'Pink Line',
+    'गुलाबी मार्गिका',
+    { accent: '#e86a9c', livery: '#e86a9c', soft: '#f7c0d5', ink: '#2a0a18' },
+    at([
+      ['Swami Samarth Nagar (Lokhandwala)', 'स्वामी समर्थ नगर (लोखंडवाला)', 0],
+      ['Adarsh Nagar', 'आदर्श नगर', 729],
+      ['Jogeshwari (West)', 'जोगेश्वरी (पश्चिम)', 1718],
+      ['JVLR Junction', 'जेवीएलआर जंक्शन', 2877],
+      ['Shyam Nagar', 'श्याम नगर', 3839],
+      ['Mahakali Caves', 'महाकाली लेणी', 5387],
+      ['SEEPZ Village', 'सीप्झ गाव', 6510],
+      ['Saki Vihar Road', 'साकी विहार रोड', 7646],
+      ['Rambaug (Powai)', 'रामबाग (पवई)', 8659],
+      ['Powai Lake', 'पवई तलाव', 9508],
+      ['IIT Powai', 'आयआयटी पवई', 10572],
+      ['Kanjurmarg (West)', 'कांजूरमार्ग (पश्चिम)', 12230],
+      ['Vikhroli EEH', 'विक्रोळी इइएच', 13204],
+    ]),
+    707,
+  ),
+
+  // Red Line (Lines 9, 7 and 7A), Subhash Chandra Bose Stadium → Airport T2: 23 stations, 27 km
+  'mum-red': route(
+    'mum-red',
+    'Red Line',
+    'लाल मार्गिका',
+    { accent: '#d8322f', livery: '#d8322f', soft: '#f3aaa8', ink: '#ffffff' },
+    at([
+      ['Subhash Chandra Bose Stadium', 'सुभाषचंद्र बोस स्टेडियम', 0],
+      ['Shahid Bhagat Singh Garden', 'शहीद भगतसिंग गार्डन', 639],
+      ['Deepak Hospital (Medtiya Nagar)', 'दीपक हॉस्पिटल (मेडतिया नगर)', 2071],
+      ['Sai Baba Nagar', 'साई बाबा नगर', 3318],
+      ['Kashigaon', 'काशिगाव', 4618],
+      ['Miragaon', 'मिरागाव', 5538],
+      ['Pandurang Wadi', 'पांडुरंगवाडी', 6339],
+      ['Dahisar (East)', 'दहिसर (पूर्व)', 8335],
+      ['Ovaripada', 'ओवरीपाडा', 9475],
+      ['Rashtriya Udyan', 'राष्ट्रीय उद्यान', 10483],
+      ['Devipada', 'देवीपाडा', 11610],
+      ['Magathane', 'मागाठाणे', 12432],
+      ['Poisar', 'पोईसर', 14160],
+      ['Akurli', 'आकुर्ली', 14784],
+      ['Kurar', 'कुरार', 15792],
+      ['Dindoshi', 'दिंडोशी', 16680],
+      ['Aarey', 'आरे', 17760],
+      ['Goregaon (East)', 'गोरेगाव (पूर्व)', 20078],
+      ['Jogeshwari (East)', 'जोगेश्वरी (पूर्व)', 21446],
+      ['Mogra', 'मोगरा', 22630],
+      ['Gundavali', 'गुंदवली', 23860],
+      ['Airport Colony', 'विमानतळ वसाहत', 24900],
+      ['CSMI Airport - T2', 'छत्रपती शिवाजी महाराज आं. विमानतळ - T2', 27030, U],
+    ]),
+    708,
+  ),
+
+  // Gold Line (Line 8), Airport T2 → Navi Mumbai Airport: 20 stations, 35 km
+  'mum-gold': route(
+    'mum-gold',
+    'Gold Line',
+    'सोनेरी मार्गिका',
+    { accent: '#b8860b', livery: '#b8860b', soft: '#e6cf95', ink: '#ffffff' },
+    stops([
+      ['CSMI Airport - T2', 'छत्रपती शिवाजी महाराज आं. विमानतळ - T2', U],
+      ['Phoenix Mall', 'फिनिक्स मॉल', U],
+      ['SG Barve Marg', 'एसजी बर्वे मार्ग', U],
+      ['Kurla', 'कुर्ला', U],
+      ['Lokmanya Tilak Terminus', 'लोकमान्य टिळक टर्मिनस', U],
+      ['Garodia Nagar', 'गरोडिया नगर', U],
+      ['Baiganwadi', 'बैगनवाडी'],
+      ['Mankhurd', 'मानखुर्द'],
+      ['ISBT', 'आयएसबीटी'],
+      ['Vashi', 'वाशी'],
+      ['Sanpada', 'सानपाडा'],
+      ['Juinagar', 'जुईनगर'],
+      ['LP', 'एल.पी.'],
+      ['Nerul', 'नेरुळ'],
+      ['Seawoods', 'सीवूड्स'],
+      ['Apollo', 'अपोलो'],
+      ['Sagar Sangam', 'सागर संगम'],
+      ['Targhar', 'तरघर'],
+      ['Navi Mumbai International Airport West', 'नवी मुंबई आंतरराष्ट्रीय विमानतळ पश्चिम'],
+      ['Navi Mumbai International Airport T2', 'नवी मुंबई आंतरराष्ट्रीय विमानतळ टर्मिनल २'],
+    ], 35000, 709),
+    759,
+  ),
+}
+
+// Depots. A depot on another line (near: '') sends its trains here but isn't beside this one
+const MUM_DEPOTS: Record<MumLineId, Depot[]> = {
+  'mum-blue': [{ name: 'Four Bungalows Depot', local: 'चार बंगला आगार', near: 'Azad Nagar' }],
+  'mum-yellow': [
+    { name: 'Charkop Depot', local: 'चारकोप आगार', near: 'Valnai-Meeth Chowky' },
+    { name: 'Mandale Depot', local: 'मंडाळे आगार', near: 'Maharashtranagar Mandale' },
+  ],
+  'mum-aqua': [{ name: 'Aarey Depot', local: 'आरे आगार', near: 'Aarey JVLR' }],
+  'mum-green': [{ name: 'Mogharpada Depot', local: 'मोघरपाडा आगार', near: 'Gowniwada' }],
+  'mum-green11': [{ name: 'Mogharpada Depot', local: 'मोघरपाडा आगार', near: '' }],
+  'mum-orange': [{ name: 'Kasheli Depot', local: 'कशेळी आगार', near: 'Kasheli' }],
+  'mum-pink': [{ name: 'Kanjurmarg Depot', local: 'कांजूरमार्ग आगार', near: 'IIT Powai' }],
+  'mum-red': [
+    { name: 'Bhayandar Depot', local: 'भाईंदर आगार', near: 'Shahid Bhagat Singh Garden' },
+    { name: 'Charkop Depot', local: 'चारकोप आगार', near: '' },
+  ],
+  'mum-gold': [],
+}
+
+// Mumbai Monorail, Chembur → Sant Gadge Maharaj Chowk (Jacob Circle): 17 stations, 19.5 km, elevated
+// throughout, after its Wikipedia article (services have been suspended since September 2025).
+// Only the total length is published, so the stations are spread over it. Coloured as on the
+// Maha Mumbai Metro network diagram.
+const MONO_LINE: LineDef = {
+  ...line(
+    'mono',
+    'Monorail',
+    'मोनोरेल',
+    { accent: '#ee8f4e', livery: '#ee8f4e', soft: '#f9d2b6', ink: '#2a1200' },
+    [
+      ['Chembur', 'चेंबूर'],
+      ['VNP and RC Marg Junction', 'व्ही.एन.पी. आणि आर.सी. मार्ग जंक्शन'],
+      ['Fertiliser Township', 'फर्टिलायझर टाउनशिप'],
+      ['Bharat Petroleum', 'भारत पेट्रोलियम'],
+      ['Mysore Colony', 'म्हैसूर कॉलनी'],
+      ['Bhakti Park', 'भक्ती पार्क'],
+      ['Wadala Depot', 'वडाळा डेपो'],
+      ['Guru Tegh Bahadur Nagar', 'गुरु तेग बहादूर नगर'],
+      ['Antop Hill', 'अँटॉप हिल'],
+      ['Acharya Atre Nagar', 'आचार्य अत्रे नगर'],
+      ['Wadala Bridge', 'वडाळा ब्रिज'],
+      ['Dadar (East)', 'दादर (पूर्व)'],
+      ['Naigaon (Dadar)', 'नायगाव (दादर)'], // not the Western Line's Naigaon, by Vasai
+      ['Ambedkar Nagar', 'आंबेडकर नगर'],
+      ['Mint Colony', 'मिंट कॉलनी'],
+      ['Lower Parel', 'लोअर परळ'],
+      ['Sant Gadge Maharaj Chowk', 'संत गाडगे महाराज चौक'],
+    ],
+    19540,
+    809,
+  ),
+  mono: true,
+}
+
+// Mumbai Suburban Railway, after its Wikipedia articles: Western and Central Railway's locals, all
+// 25 kV AC and at ground level here. The longest corridors are split where the services themselves
+// divide (Virar, Kalyan, Wadala Road, Turbhe, Panvel). The Central Line's stations are at their published
+// distances (to the kilometre); the others are spread over each line's length, which for the Harbour,
+// Trans-Harbour and Vasai Road - Roha sections is an estimate. The Panvel - Karjat corridor (being
+// built) and the Matheran hill railway are left out.
+
+/** The purple of Mumbai's purple-and-white EMUs */
+export const MUMBAI_EMU = '#6b2c91'
+
+// stretches that more than one service runs over
+const HARBOUR_SOUTH: Stop[] = [
+  ['Chhatrapati Shivaji Maharaj Terminus', 'छत्रपती शिवाजी महाराज टर्मिनस'],
+  ['Masjid', 'मशीद'],
+  ['Sandhurst Road', 'सँडहर्स्ट रोड'],
+  ['Dockyard Road', 'डॉकयार्ड रोड'],
+  ['Reay Road', 'रे रोड'],
+  ['Cotton Green', 'कॉटन ग्रीन'],
+  ['Sewri', 'शिवडी'],
+  ['Wadala Road', 'वडाळा रोड'],
+]
+const NAVI_MUMBAI: Stop[] = [
+  ['Nerul', 'नेरूळ'],
+  ['Seawoods-Darave-Karave', 'सीवूड्स-दारावे-करावे'],
+  ['CBD Belapur', 'सीबीडी बेलापूर'],
+  ['Kharghar', 'खारघर'],
+  ['Mansarovar', 'मानसरोवर'],
+  ['Khandeshwar', 'खांदेश्वर'],
+  ['Panvel', 'पनवेल'],
+]
+const TRANS_HARBOUR: Stop[] = [
+  ['Thane', 'ठाणे'],
+  ['Digha Gaon', 'दिघा गाव'],
+  ['Airoli', 'ऐरोली'],
+  ['Rabale', 'रबाळे'],
+  ['Ghansoli', 'घणसोली'],
+  ['Koparkhairane', 'कोपरखैरणे'],
+  ['Turbhe', 'तुर्भे'],
+]
+
+const WESTERN = { name: 'Western Line', local: 'पश्चिम मार्गिका' }
+const CENTRAL = { name: 'Central Line', local: 'मध्य मार्गिका' }
+const HARBOUR = { name: 'Harbour Line', local: 'हार्बर मार्गिका' }
+const TRANS_HARBOUR_LINE = { name: 'Trans-Harbour Line', local: 'ट्रान्स-हार्बर मार्गिका' }
+const VASAI_ROHA = { name: 'Vasai Road-Roha Line', local: 'वसई रोड-रोहा मार्गिका' }
+
+const MBS_LINES: Record<MbsLineId, LineDef> = {
+  // Western Line, Churchgate → Virar: 29 stations, 60 km
+  'mbs-western': {
+    ...route(
+      'mbs-western',
+      'Western Line',
+      'पश्चिम मार्गिका',
+      { accent: '#c8372d', livery: MUMBAI_EMU, soft: '#f0aca6', ink: '#ffffff' },
+      stops([
+        ['Churchgate', 'चर्चगेट'],
+        ['Marine Lines', 'मरीन लाइन्स'],
+        ['Charni Road', 'चर्नी रोड'],
+        ['Grant Road', 'ग्रँट रोड'],
+        ['Mumbai Central', 'मुंबई सेंट्रल'],
+        ['Mahalaxmi', 'महालक्ष्मी'],
+        ['Lower Parel', 'लोअर परळ'],
+        ['Prabhadevi', 'प्रभादेवी'],
+        ['Dadar', 'दादर'],
+        ['Matunga Road', 'माटुंगा रोड'],
+        ['Mahim Junction', 'माहिम जंक्शन'],
+        ['Bandra', 'वांद्रे'],
+        ['Khar Road', 'खार रोड'],
+        ['Santacruz', 'सांताक्रुझ'],
+        ['Vile Parle', 'विलेपार्ले'],
+        ['Andheri', 'अंधेरी'],
+        ['Jogeshwari', 'जोगेश्वरी'],
+        ['Ram Mandir', 'राम मंदिर'],
+        ['Goregaon', 'गोरेगाव'],
+        ['Malad', 'मालाड'],
+        ['Kandivli', 'कांदिवली'],
+        ['Borivali', 'बोरीवली'],
+        ['Dahisar', 'दहिसर'],
+        ['Mira Road', 'मीरा रोड'],
+        ['Bhayandar', 'भाईंदर'],
+        ['Naigaon', 'नायगाव'],
+        ['Vasai Road', 'वसई रोड'],
+        ['Nallasopara', 'नालासोपारा'],
+        ['Virar', 'विरार'],
+      ], 60000, 901),
+      951,
+    ),
+    group: WESTERN,
+    atGrade: true,
+  },
+  // The Western Line beyond Virar, to Dahanu Road: 9 stations, 63.8 km
+  'mbs-dahanu': {
+    ...route(
+      'mbs-dahanu',
+      'Western (Dahanu)',
+      'पश्चिम (डहाणू) मार्गिका',
+      { accent: '#e0705f', livery: MUMBAI_EMU, soft: '#f7c6bd', ink: '#2a0a05' },
+      stops([
+        ['Virar', 'विरार'],
+        ['Vaitarna', 'वैतरणा'],
+        ['Saphale', 'सफाळे'],
+        ['Kelve Road', 'केळवे रोड'],
+        ['Palghar', 'पालघर'],
+        ['Umroli', 'उमरोळी'],
+        ['Boisar', 'बोईसर'],
+        ['Vangaon', 'वाणगाव'],
+        ['Dahanu Road', 'डहाणू रोड'],
+      ], 63800, 902),
+      952,
+    ),
+    group: WESTERN,
+    atGrade: true,
+  },
+  // Central Line, CSMT → Kalyan: 26 stations, 54 km
+  'mbs-central': {
+    ...route(
+      'mbs-central',
+      'Central Line',
+      'मध्य मार्गिका',
+      { accent: '#1f5fbf', livery: MUMBAI_EMU, soft: '#a9c6ee', ink: '#ffffff' },
+      at([
+        ['Chhatrapati Shivaji Maharaj Terminus', 'छत्रपती शिवाजी महाराज टर्मिनस', 0],
+        ['Masjid', 'मशीद', 1000],
+        ['Sandhurst Road', 'सँडहर्स्ट रोड', 2000],
+        ['Byculla', 'भायखळा', 4000],
+        ['Chinchpokli', 'चिंचपोकळी', 5000],
+        ['Currey Road', 'करी रोड', 6000],
+        ['Parel', 'परळ', 8000],
+        ['Dadar', 'दादर', 9000],
+        ['Matunga', 'माटुंगा', 11000],
+        ['Sion', 'शीव', 13000],
+        ['Kurla', 'कुर्ला', 15000],
+        ['Vidyavihar', 'विद्याविहार', 18000],
+        ['Ghatkopar', 'घाटकोपर', 21000],
+        ['Vikhroli', 'विक्रोळी', 23000],
+        ['Kanjur Marg', 'कांजुर मार्ग', 25000],
+        ['Bhandup', 'भांडुप', 26000],
+        ['Nahur', 'नाहूर', 28000],
+        ['Mulund', 'मुलुंड', 32000],
+        ['Thane', 'ठाणे', 34000],
+        ['Kalwa', 'कळवा', 36000],
+        ['Mumbra', 'मुंब्रा', 40000],
+        ['Diva Junction', 'दिवा जंक्शन', 43000],
+        ['Kopar', 'कोपर', 47000],
+        ['Dombivli', 'डोंबिवली', 48000],
+        ['Thakurli', 'ठाकुर्ली', 50000],
+        ['Kalyan Junction', 'कल्याण जंक्शन', 54000],
+      ]),
+      953,
+    ),
+    group: CENTRAL,
+    atGrade: true,
+  },
+  // Central Line, Kalyan → Kasara, up to the foot of the Thal Ghat: 12 stations, 67 km
+  'mbs-kasara': {
+    ...route(
+      'mbs-kasara',
+      'Central (Kasara)',
+      'मध्य (कसारा) मार्गिका',
+      { accent: '#4a8be0', livery: MUMBAI_EMU, soft: '#bfd8f7', ink: '#ffffff' },
+      stops([
+        ['Kalyan Junction', 'कल्याण जंक्शन'],
+        ['Shahad', 'शहाड'],
+        ['Ambivli', 'आंबिवली'],
+        ['Titwala', 'टिटवाळा'],
+        ['Khadavli', 'खडावली'],
+        ['Vasind', 'वाशिंद'],
+        ['Asangaon', 'आसनगाव'],
+        ['Atgaon', 'आटगाव'],
+        ['Thansit', 'तानशेत'],
+        ['Khardi', 'खर्डी'],
+        ['Umbermali', 'उंबरमाळी'],
+        ['Kasara', 'कसारा'],
+      ], 67000, 904),
+      954,
+    ),
+    group: CENTRAL,
+    atGrade: true,
+  },
+  // Central Line, Kalyan → Karjat → Khopoli: 16 stations, 61 km
+  'mbs-khopoli': {
+    ...route(
+      'mbs-khopoli',
+      'Central (Khopoli)',
+      'मध्य (खोपोली) मार्गिका',
+      { accent: '#2b9bb8', livery: MUMBAI_EMU, soft: '#aadcea', ink: '#ffffff' },
+      stops([
+        ['Kalyan Junction', 'कल्याण जंक्शन'],
+        ['Vithalwadi', 'विठ्ठलवाडी'],
+        ['Ulhasnagar', 'उल्हासनगर'],
+        ['Ambarnath', 'अंबरनाथ'],
+        ['Chikhloli', 'चिखलोली'],
+        ['Badlapur', 'बदलापूर'],
+        ['Vangani', 'वांगणी'],
+        ['Shelu', 'शेलू'],
+        ['Neral Junction', 'नेरळ जंक्शन'],
+        ['Bhivpuri Road', 'भिवपुरी रोड'],
+        ['Karjat', 'कर्जत'],
+        ['Palasdhari', 'पळसधरी'],
+        ['Kelavli', 'केळवली'],
+        ['Dolavli', 'डोळवली'],
+        ['Lowjee', 'लौजी'],
+        ['Khopoli', 'खोपोली'],
+      ], 61000, 905),
+      955,
+    ),
+    group: CENTRAL,
+    atGrade: true,
+  },
+  // Harbour Line, CSMT → Panvel: 25 stations, about 49 km
+  'mbs-harbour': {
+    ...route(
+      'mbs-harbour',
+      'Harbour Line',
+      'हार्बर मार्गिका',
+      { accent: '#2e9150', livery: MUMBAI_EMU, soft: '#a8dcb9', ink: '#ffffff' },
+      stops([
+        ...HARBOUR_SOUTH,
+        ['Guru Tegh Bahadur Nagar', 'गुरु तेग बहादूर नगर'],
+        ['Chunabhatti', 'चुनाभट्टी'],
+        ['Kurla', 'कुर्ला'],
+        ['Tilak Nagar', 'टिळक नगर'],
+        ['Chembur', 'चेंबूर'],
+        ['Govandi', 'गोवंडी'],
+        ['Mankhurd', 'मानखुर्द'],
+        ['Vashi', 'वाशी'],
+        ['Sanpada', 'सानपाडा'],
+        ['Juinagar', 'जुईनगर'],
+        ...NAVI_MUMBAI,
+      ], 49000, 906),
+      956,
+    ),
+    group: HARBOUR,
+    atGrade: true,
+  },
+  // Harbour Line, CSMT → Goregaon: 18 stations, about 27 km
+  'mbs-goregaon': {
+    ...route(
+      'mbs-goregaon',
+      'Harbour (Goregaon)',
+      'हार्बर (गोरेगाव) मार्गिका',
+      { accent: '#6bb06a', livery: MUMBAI_EMU, soft: '#c6e6c5', ink: '#0b260b' },
+      stops([
+        ...HARBOUR_SOUTH,
+        ["King's Circle", 'किंग्ज सर्कल'],
+        ['Mahim Junction', 'माहिम जंक्शन'],
+        ['Bandra', 'वांद्रे'],
+        ['Khar Road', 'खार रोड'],
+        ['Santacruz', 'सांताक्रुझ'],
+        ['Vile Parle', 'विलेपार्ले'],
+        ['Andheri', 'अंधेरी'],
+        ['Jogeshwari', 'जोगेश्वरी'],
+        ['Ram Mandir', 'राम मंदिर'],
+        ['Goregaon', 'गोरेगाव'],
+      ], 27000, 907),
+      957,
+    ),
+    group: HARBOUR,
+    atGrade: true,
+  },
+  // Trans-Harbour Line, Thane → Panvel: 15 stations, about 35 km
+  'mbs-trans': {
+    ...route(
+      'mbs-trans',
+      'Trans-Harbour Line',
+      'ट्रान्स-हार्बर मार्गिका',
+      { accent: '#8a5a2b', livery: MUMBAI_EMU, soft: '#e0c4a5', ink: '#ffffff' },
+      stops([...TRANS_HARBOUR, ['Juinagar', 'जुईनगर'], ...NAVI_MUMBAI], 35000, 908),
+      958,
+    ),
+    group: TRANS_HARBOUR_LINE,
+    atGrade: true,
+  },
+  // Trans-Harbour Line, Thane → Vashi: 9 stations, about 18 km
+  'mbs-vashi': {
+    ...route(
+      'mbs-vashi',
+      'Trans-Harbour (Vashi)',
+      'ट्रान्स-हार्बर (वाशी) मार्गिका',
+      { accent: '#b98545', livery: MUMBAI_EMU, soft: '#edd6b8', ink: '#2a1800' },
+      stops([...TRANS_HARBOUR, ['Sanpada', 'सानपाडा'], ['Vashi', 'वाशी']], 18000, 909),
+      959,
+    ),
+    group: TRANS_HARBOUR_LINE,
+    atGrade: true,
+  },
+  // Port Line, Nerul → Uran: 10 stations, 26.7 km (its other arm starts at CBD Belapur)
+  'mbs-port': {
+    ...route(
+      'mbs-port',
+      'Port Line',
+      'पोर्ट मार्गिका',
+      { accent: '#5b4bb5', livery: MUMBAI_EMU, soft: '#c5bdee', ink: '#ffffff' },
+      stops([
+        ...NAVI_MUMBAI.slice(0, 2),
+        ['Targhar', 'तरघर'],
+        ['Bamandongri', 'बामणडोंगरी'],
+        ['Kharkopar', 'खारकोपर'],
+        ['Gavan', 'गव्हाण'],
+        ['Shematikhar', 'शेमटीखार'],
+        ['Nhava Sheva', 'न्हावा शेवा'],
+        ['Dronagiri', 'द्रोणागिरी'],
+        ['Uran', 'उरण'],
+      ], 26700, 910),
+      960,
+    ),
+    atGrade: true,
+  },
+  // Vasai Road - Roha line as far as Panvel: 13 stations, about 68 km
+  'mbs-vasai': {
+    ...route(
+      'mbs-vasai',
+      'Vasai Road-Panvel',
+      'वसई रोड-पनवेल मार्गिका',
+      { accent: '#a63d7c', livery: MUMBAI_EMU, soft: '#e8b6d2', ink: '#ffffff' },
+      stops([
+        ['Vasai Road', 'वसई रोड'],
+        ['Juchandra', 'जुचंद्र'],
+        ['Kaman Road', 'कामण रोड'],
+        ['Kharbao', 'खारबाव'],
+        ['Bhiwandi Road', 'भिवंडी रोड'],
+        ['Kopar', 'कोपर'],
+        ['Diva Junction', 'दिवा जंक्शन'],
+        ['Dativali', 'दातिवली'],
+        ['Nilaje', 'निळजे'],
+        ['Taloje Panchnand', 'तळोजे पांचनंद'],
+        ['Navde Road', 'नावडे रोड'],
+        ['Kalamboli', 'कळंबोली'],
+        ['Panvel', 'पनवेल'],
+      ], 68000, 911),
+      961,
+    ),
+    group: VASAI_ROHA,
+    atGrade: true,
+  },
+  // Vasai Road - Roha line, Panvel → Roha: 11 stations, about 75 km
+  'mbs-roha': {
+    ...route(
+      'mbs-roha',
+      'Panvel-Roha',
+      'पनवेल-रोहा मार्गिका',
+      { accent: '#d0699f', livery: MUMBAI_EMU, soft: '#f2c8dd', ink: '#2a0818' },
+      stops([
+        ['Panvel', 'पनवेल'],
+        ['Somatne', 'सोमाटणे'],
+        ['Rasayani', 'रसायनी'],
+        ['Apta', 'आपटा'],
+        ['Jite', 'जिते'],
+        ['Hamrapur', 'हमरापूर'],
+        ['Pen', 'पेण'],
+        ['Kasu', 'कासू'],
+        ['Nagothane', 'नागोठणे'],
+        ['Nidi', 'निडी'],
+        ['Roha', 'रोहा'],
+      ], 75000, 912),
+      962,
+    ),
+    group: VASAI_ROHA,
+    atGrade: true,
+  },
+}
+
+// EMU car sheds
+const MBS_DEPOTS: Record<MbsLineId, Depot[]> = {
+  'mbs-western': [
+    { name: 'Mumbai Central Car Shed', local: 'मुंबई सेंट्रल कारशेड', near: 'Mumbai Central' },
+    { name: 'Kandivli Car Shed', local: 'कांदिवली कारशेड', near: 'Kandivli' },
+    { name: 'Virar Car Shed', local: 'विरार कारशेड', near: 'Nallasopara' },
+  ],
+  'mbs-dahanu': [{ name: 'Virar Car Shed', local: 'विरार कारशेड', near: '' }],
+  'mbs-central': [
+    { name: 'Kurla Car Shed', local: 'कुर्ला कारशेड', near: 'Kurla' },
+    { name: 'Kalwa Car Shed', local: 'कळवा कारशेड', near: 'Kalwa' },
+  ],
+  'mbs-kasara': [{ name: 'Kalwa Car Shed', local: 'कळवा कारशेड', near: '' }],
+  'mbs-khopoli': [{ name: 'Kalwa Car Shed', local: 'कळवा कारशेड', near: '' }],
+  'mbs-harbour': [{ name: 'Sanpada Car Shed', local: 'सानपाडा कारशेड', near: 'Sanpada' }],
+  'mbs-goregaon': [{ name: 'Kurla Car Shed', local: 'कुर्ला कारशेड', near: '' }],
+  'mbs-trans': [{ name: 'Sanpada Car Shed', local: 'सानपाडा कारशेड', near: '' }],
+  'mbs-vashi': [{ name: 'Sanpada Car Shed', local: 'सानपाडा कारशेड', near: 'Sanpada' }],
+  'mbs-port': [],
+  'mbs-vasai': [],
+  'mbs-roha': [],
+}
+
 const ALL_LINES: Line[] = [
   ...Object.values(BLR_LINES).map((l): Line => ({ ...l, city: 'blr', depots: BLR_DEPOTS[l.id as BlrLineId] })),
   ...Object.values(CHN_LINES).map((l): Line => ({ ...l, city: 'chn', depots: CHN_DEPOTS[l.id as ChnLineId] })),
   ...Object.values(CHS_LINES).map((l): Line => ({ ...l, city: 'chs', depots: CHS_DEPOTS[l.id as ChsLineId] })),
+  ...Object.values(MUM_LINES).map((l): Line => ({ ...l, city: 'mum', depots: MUM_DEPOTS[l.id as MumLineId] })),
+  { ...MONO_LINE, city: 'mno', depots: [{ name: 'Wadala Depot', local: 'वडाळा डेपो', near: 'Wadala Depot' }] },
+  ...Object.values(MBS_LINES).map((l): Line => ({ ...l, city: 'mbs', depots: MBS_DEPOTS[l.id as MbsLineId] })),
 ]
 
 /**
- * The same interchange under two networks' names: the suburban station on the left, the metro
- * station it connects with on the right
+ * The same interchange under two names: Chennai's suburban stations (left) and the metro stations
+ * they connect with, and the Mumbai Metro stations that are joined but named differently on each line
  */
 const SAME_STATION: [string, string][] = [
   ['Moore Market Complex', 'Puratchi Thalaivar Dr. M.G.R. Central'],
@@ -1044,6 +1839,34 @@ const SAME_STATION: [string, string][] = [
   ['Chetpet', 'Chetpet Metro'],
   ['Tirusulam', 'Chennai Airport'],
   ['Park Town', 'Puratchi Thalaivar Dr. M.G.R. Central'],
+  ['D N Nagar', 'Andheri (West)'],
+  ['Western Express Highway', 'Gundavali'],
+  ['Adarsh Nagar', 'Lower Oshiwara'],
+  ['JVLR Junction', 'Jogeshwari (East)'],
+  ['SEEPZ Village', 'Aarey JVLR'],
+  ['Kanjurmarg (West)', 'Gandhi Nagar (Kanjurmarg)'],
+  ['Income Tax Office', 'Bandra Kurla Complex'],
+  ['Eastern Express Highway', 'Siddharth Colony'],
+  ['Miragaon', 'Shivaji Chowk (Mira Road)'],
+  ['Bhakti Park', 'Bhakti Park (Wadala)'],
+  ['Sant Gadge Maharaj Chowk', 'Mahalaxmi Metro'],
+  // Mumbai's suburban stations and the metro and monorail stations, or each other, that they adjoin
+  ['Chhatrapati Shivaji Maharaj Terminus', 'CSMT Metro'],
+  ['Mumbai Central', 'Jagannath Shankar Sheth Metro'],
+  ['Mahalaxmi', 'Mahalaxmi Metro'],
+  ['Mahalaxmi', 'Sant Gadge Maharaj Chowk'],
+  ['Dadar', 'Dadar Metro'],
+  ['Parel', 'Prabhadevi'],
+  ['Matunga', 'Matunga Road'],
+  ['Santacruz', 'Santacruz Metro'],
+  ['Santacruz', 'Khira Nagar'],
+  ['Jogeshwari', 'Jogeshwari (West)'],
+  ['Kanjur Marg', 'Kanjurmarg (West)'],
+  ['Kanjur Marg', 'Gandhi Nagar (Kanjurmarg)'],
+  ['Wadala Road', 'Wadala Bridge'],
+  ['Tilak Nagar', 'Lokmanya Tilak Terminus'],
+  ['Kalyan Junction', 'Kalyan Railway Station'],
+  ['Bhiwandi Road', 'Anjur Phata'],
 ]
 /** Are these the same station (one name, or an interchange between networks)? */
 export function sameStation(a: string, b: string) {
@@ -1080,8 +1903,11 @@ for (const l of Object.values(LINES)) {
     const others = Object.values(LINES).filter((o) => o !== l && sameArea(o, l) && o.stations.some((t) => sameStation(t.name, s.name)))
     if (!others.length) continue
     const city = CITIES[l.city]
-    s.note = `Change here for ${others.map((o) => o.name.toUpperCase()).join(' and ')}`
-    s.localNote = city.text.changeFor(others.map((o) => o.local.replace(city.text.lineWord, '')))
+    // sections of one line go by its name, except from another section of the same line
+    const labels = others.map((o) => (o.group && o.group !== l.group ? o.group : o))
+    const names = [...new Set(labels.map((o) => o.name.toUpperCase()))]
+    s.note = `Change here for ${names.length > 2 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names.join(' and ')}`
+    s.localNote = city.text.changeFor([...new Set(labels.map((o) => o.local.replace(city.text.lineWord, '')))])
   }
 }
 
@@ -1131,7 +1957,7 @@ export function interchanges(i: number): { line: Line; station: number }[] {
 export function setLine(id: LineId) {
   LINE = LINES[id] ?? LINES.pink
   CITY = CITIES[LINE.city]
-  CARS = CITY.cars
+  CARS = LINE.cars ?? CITY.cars
   TRAIN_LEN = CARS * CAR_LEN + (CARS - 1) * CAR_GAP
   STATIONS = LINE.stations
   LAST = STATIONS.length - 1

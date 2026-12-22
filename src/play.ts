@@ -1,4 +1,4 @@
-import { CITY, LINE, PLATFORM_FROM, linesOf, STATIONS, depotSites, interchanges, originOf, setLine, stopMark, terminusOf, type Dir, type LineId } from './game/data'
+import { CITY, LINE, PLATFORM_FROM, linesOf, STATIONS, depotSites, interchanges, originOf, setLine, stopMark, terminusOf, tunnels, type Dir, type LineId } from './game/data'
 import {
   LEVER,
   effectiveNotch,
@@ -40,9 +40,14 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   setLine(line) // before anything reads the stations
   /** The line's depots, and a line about them for the start screen */
   const depots = depotSites()
+  /** Yards are only built where the line is above ground (as in World3D) */
+  const inOpen = (d: (typeof depots)[number]) =>
+    !tunnels().some((t) => t.from < Math.max(d.ramp, d.to) + 300 && t.to > Math.min(d.ramp, d.from) - 300)
   const depotNote = depots.length
-    ? `<p class="ov-depots">🏭 ${depots.length > 1 ? 'Depots' : 'Depot'}: ${depots.map((d) => `<b>${esc(d.name.replace(/ Depot$/, ''))}</b> (by ${esc(d.near)})`).join(' · ')}. Look out for the yard beside the line.</p>`
-    : `<p class="ov-depots">🏭 This line's depot is still to be decided.</p>`
+    ? `<p class="ov-depots">🏭 ${depots.length > 1 ? 'Depots' : 'Depot'}: ${depots.map((d) => `<b>${esc(d.name.replace(/ (Depot|Car Shed)$/, ''))}</b> (by ${esc(d.near)})`).join(' · ')}.${depots.some(inOpen) ? ' Look out for the yard beside the line.' : ''}</p>`
+    : LINE.depots.length
+    ? `<p class="ov-depots">🏭 Trains come from ${LINE.depots.map((d) => `<b>${esc(d.name)}</b>`).join(' and ')}, on another line.</p>`
+    : `<p class="ov-depots">🏭 ${CITY.train === 'emu' ? 'This line has no car shed of its own.' : "This line's depot is still to be decided."}</p>`
   /** Our train's seed picks its number: random for a train we drive */
   const seed = passenger ? 1 : 1000 + Math.floor(Math.random() * 900000)
   // arriving from another line at an interchange: board the waiting train there, not at the start
@@ -74,7 +79,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
       <div class="pis-box"><span class="pill">Destination station</span><b id="hud-dest"></b></div>
       <div class="pis-meta"><span id="hud-clock">00:00</span><span id="hud-due"></span></div>
     </div>
-    <div class="route${STATIONS.length > 8 ? ' long' : ''}${STATIONS.length > 20 ? ' xlong' : ''}" id="hud-route">
+    <div class="route${STATIONS.length > 8 ? ' long' : ''}${STATIONS.length > 20 ? ' xlong' : ''}${STATIONS.length > 8 && STATIONS.filter((s) => s.note).length > 5 ? ' busy' : ''}" id="hud-route">
       <span class="route-logo">${CITY.id === 'blr' ? 'namma<b>metro</b>' : esc(CITY.brand)}</span>
       ${STATIONS.map(
         (s, i) =>
@@ -629,7 +634,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   }
   // let the driver know once if the system has no voice for the local language (captions still show)
   let knChecked = false
-  const langEn = CITY.lang === 'ta' ? 'Tamil' : 'Kannada'
+  const langEn = CITY.langEn
   const checkLocalVoice = () => {
     if (knChecked || typeof speechSynthesis === 'undefined' || !speechSynthesis.getVoices().length) return
     knChecked = true
@@ -918,11 +923,11 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
     {
       const x = transferHere()
-      const label = x.length ? `🔀 Change to ${x.map((o) => o.line.name).join(' / ')}` : ''
+      const label = x.length ? `🔀 Change to ${xferNames(x)}` : ''
       text(rideXfer, label)
       rideXfer.hidden = !label || mode !== 'running'
       if (x[0]) rideXfer.style.setProperty('--x', x[0].line.accent)
-      text(drvXfer, x.length ? `⇄ ${x.map((o) => o.line.name).join(' / ')}` : '')
+      text(drvXfer, x.length ? `⇄ ${xferNames(x)}` : '')
       drvXfer.hidden = passenger || !x.length
       if (x[0]) drvXfer.style.setProperty('--x', x[0].line.accent)
       text(drvLang, `🔊 ${small.matches ? LANG_MODES[langMode].short : LANG_MODES[langMode].label}`)
@@ -946,7 +951,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     if (g.dwell?.done && g.dwell.station === terminusOf(g.dir) && g.doors !== 'closed')
       return `${touch ? 'Tap DOORS' : 'Press SPACE'} to close the doors — the train changes ends for ${STATIONS[originOf(g.dir)].name}`
     if (g.dwell && transferHere().length && g.doors !== 'closed')
-      return `${g.dwell.done ? `Close the doors (${touch ? 'DOORS' : 'SPACE'}) to go on` : 'Passengers boarding…'} · ${touch ? 'tap ⇄ at the top' : 'press T'} to change to the ${transferHere().map((o) => o.line.name).join(' / ')}`
+      return `${g.dwell.done ? `Close the doors (${touch ? 'DOORS' : 'SPACE'}) to go on` : 'Passengers boarding…'} · ${touch ? 'tap ⇄ at the top' : 'press T'} to change to ${transferHere().length > 2 ? '' : 'the '}${xferNames(transferHere())}`
     if (g.dwell) {
       if (!g.dwell.done) return g.dwell.station === originOf(g.dir) ? 'Passengers boarding… get ready' : 'Passengers boarding…'
       if (g.doors === 'open') return touch ? 'Tap DOORS to close the doors' : 'Press SPACE to close the doors'
@@ -983,7 +988,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
       const wasX = g.x
       update(g, dt)
       // passing the junction where a depot's ramp leaves the line
-      for (const d of depots) if ((wasX - d.ramp) * (g.x - d.ramp) < 0) say(g, `Passing ${d.name} · ${d.local}`, 'info')
+      for (const d of depots) if (inOpen(d) && (wasX - d.ramp) * (g.x - d.ramp) < 0) say(g, `Passing ${d.name} · ${d.local}`, 'info')
       handleEvents(g.events)
       g.events.length = 0
       if (g.overspeed) {
@@ -1156,6 +1161,9 @@ function takeTransfer(line: LineId, role: Role): Transfer | null {
   if ((t.dir > 0 && t.station >= n - 1) || (t.dir < 0 && t.station <= 0) || Math.abs(t.dir) !== 1) return null
   return t
 }
+
+/** The lines you can change to, by name; at a hub with more than two, just how many (the dialog lists them) */
+const xferNames = (x: { line: { name: string } }[]) => (x.length > 2 ? `${x.length} other lines` : x.map((o) => o.line.name).join(' / '))
 
 /** Typing into a text box (the phone's notes or messages) mustn't drive the train */
 function typing(e: KeyboardEvent) {

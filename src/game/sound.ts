@@ -96,12 +96,12 @@ export class Sound {
   onCaption: ((line: Line | null) => void) | null = null
   private announceTimer = 0
 
-  /** Best installed voice for a language (Kannada: kn-IN, Tamil: ta-IN; English: Indian English if present). */
+  /** Best installed voice for a language (Kannada: kn-IN, Tamil: ta-IN, Marathi: mr-IN, or a Hindi voice, which reads the same script; English: Indian English if present). */
   voiceFor(lang: Lang): SpeechSynthesisVoice | null {
     if (typeof speechSynthesis === 'undefined') return null
     const vs = speechSynthesis.getVoices()
     const l = (v: SpeechSynthesisVoice) => v.lang.toLowerCase().replace('_', '-')
-    if (lang !== 'en') return vs.find((v) => l(v).startsWith(lang)) ?? null
+    if (lang !== 'en') return vs.find((v) => l(v).startsWith(lang)) ?? (lang === 'mr' ? vs.find((v) => l(v).startsWith('hi')) : null) ?? null
     return vs.find((v) => l(v) === 'en-in') ?? vs.find((v) => l(v).startsWith('en')) ?? null
   }
 

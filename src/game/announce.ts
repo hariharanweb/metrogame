@@ -2,7 +2,7 @@ import { CITY, STATIONS, terminusOf, type Dir, type Station } from './data'
 import type { LocalLang } from './cities'
 
 // On-board announcements, as each city's metro makes them: the city's language first (Kannada
-// in Bengaluru, Tamil in Chennai), then English.
+// in Bengaluru, Tamil in Chennai, Marathi in Mumbai), then English.
 
 export type Lang = LocalLang | 'en'
 export interface Line {
@@ -25,6 +25,10 @@ const spokenEn = (st: Station) =>
     .replace(/^CMBT$/, 'C M B T')
     .replace('PTC', 'P T C')
     .replace('St. Thomas', 'Saint Thomas')
+    .replace('CSMI Airport - T', 'Chhatrapati Shivaji Maharaj International Airport, Terminal ')
+    .replace('CSMT Metro', 'Chhatrapati Shivaji Maharaj Terminus Metro')
+    .replace('JVLR', 'J V L R')
+    .replace('Vikhroli EEH', 'Vikhroli, Eastern Express Highway')
 
 /** The local board names use a dash between paired names; read it as a pause. */
 const spokenLocal = (st: Station) => st.local.replace(' - ', ', ')

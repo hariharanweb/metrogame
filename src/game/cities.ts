@@ -1,31 +1,34 @@
-// The two cities in the game: everything that differs between Namma Metro (Bengaluru) and
-// Chennai Metro, apart from the lines themselves: the language on the boards and in the
+// The cities in the game: everything that differs between Namma Metro (Bengaluru), Chennai Metro
+// and Mumbai Metro, apart from the lines themselves: the language on the boards and in the
 // announcements, the operator's name, and the trains it runs.
 
-export type City = 'blr' | 'chn' | 'chs'
+export type City = 'blr' | 'chn' | 'chs' | 'mum' | 'mno' | 'mbs'
 /** The city's own language, shown above the English (BCP 47 code, also used to pick a voice) */
-export type LocalLang = 'kn' | 'ta'
+export type LocalLang = 'kn' | 'ta' | 'mr'
 
 export interface CityInfo {
   id: City
   name: string
-  /** The city it serves: networks in the same city share interchanges (Chennai Metro and the suburban lines) */
+  /** The city it serves: networks in the same city share interchanges (Chennai Metro and the suburban lines, Mumbai Metro, the Monorail and the suburban lines) */
   area: string
   /** What the operator calls itself to passengers */
   brand: string
   lang: LocalLang
   /** The language's name in its own script, and a one-letter short form, for the language button */
   langName: string
+  /** The language's name in English */
+  langEn: string
   langShort: string
   /** CSS font stack for the local script */
   font: string
-  /** Coaches per train */
+  /** Coaches per train (a line may run shorter ones: Line.cars) */
   cars: number
   /**
    * Which trains: BMRCL's silver BEML sets with line-coloured bands, CMRL's blue-nosed Alstom sets,
-   * or Southern Railway's suburban EMUs (white with violet bands)
+   * the suburban EMUs (white with violet bands in Chennai, white and purple with a yellow front in Mumbai), Mumbai's stainless sets with the
+   * nose and stripes in the line's colour, or the Mumbai Monorail's pink, green and blue straddle-beam trains
    */
-  train: 'bmrcl' | 'cmrl' | 'emu'
+  train: 'bmrcl' | 'cmrl' | 'emu' | 'mumbai' | 'mono'
   /** Words on the signs and screens, in the local language */
   text: {
     platform: string
@@ -58,7 +61,7 @@ export interface CityInfo {
   }
 }
 
-const CITY_LIST: Omit<Record<City, CityInfo>, 'chs'> = {
+const CITY_LIST: Omit<Record<City, CityInfo>, 'chs' | 'mno' | 'mbs'> = {
   blr: {
     id: 'blr',
     name: 'Bengaluru',
@@ -66,6 +69,7 @@ const CITY_LIST: Omit<Record<City, CityInfo>, 'chs'> = {
     brand: 'Namma Metro',
     lang: 'kn',
     langName: 'ಕನ್ನಡ',
+    langEn: 'Kannada',
     langShort: 'ಕ',
     font: "'Noto Sans Kannada', 'Kannada Sangam MN', system-ui, sans-serif",
     cars: 6,
@@ -103,6 +107,7 @@ const CITY_LIST: Omit<Record<City, CityInfo>, 'chs'> = {
     brand: 'Chennai Metro',
     lang: 'ta',
     langName: 'தமிழ்',
+    langEn: 'Tamil',
     langShort: 'த',
     font: "'Noto Sans Tamil', 'Tamil Sangam MN', system-ui, sans-serif",
     cars: 4,
@@ -133,6 +138,48 @@ const CITY_LIST: Omit<Record<City, CityInfo>, 'chs'> = {
       closing: 'கதவுகள் மூடப்படுகின்றன. தயவுசெய்து கதவுகளிலிருந்து விலகி நிற்கவும்.',
     },
   },
+  mum: {
+    id: 'mum',
+    name: 'Mumbai',
+    area: 'Mumbai',
+    brand: 'Mumbai Metro',
+    lang: 'mr',
+    langName: 'मराठी',
+    langEn: 'Marathi',
+    langShort: 'म',
+    font: "'Noto Sans Devanagari', 'Kohinoor Devanagari', 'Devanagari Sangam MN', system-ui, sans-serif",
+    cars: 6,
+    train: 'mumbai',
+    text: {
+      platform: 'फलाट',
+      towards: (s) => `${s} कडे`,
+      towardsWord: 'कडे',
+      time: 'वेळ',
+      welcome: 'मुंबई मेट्रोमध्ये आपले स्वागत आहे',
+      mindGap: 'कृपया अंतराकडे लक्ष द्या',
+      emergencyStop: 'आपत्कालीन ट्रेन थांबा',
+      wayOut: 'बाहेर जाण्याचा मार्ग',
+      customerCare: 'ग्राहक सेवा',
+      outOfService: 'सेवेत नाही',
+      thisStation: 'हे स्थानक',
+      nextStation: 'पुढील स्थानक',
+      thankYou: 'धन्यवाद',
+      lineWord: ' मार्गिका',
+      changeFor: (colours) => {
+        // before a postposition the colour word inflects: पिवळी → पिवळ्या, निळी → निळ्या, हिरवी → हिरव्या
+        const c = colours.map((w) => w.replace(/^(पिवळ|निळ|हिरव)ी/, '$1्या'))
+        return c.length === 1 ? `${c[0]} मार्गिकेसाठी येथे बदला` : `${c.join(' आणि ')} मार्गिकांसाठी येथे बदला`
+      },
+    },
+    say: {
+      bound: (end) => `ही ट्रेन ${end} पर्यंत जाईल. कृपया आत या.`,
+      next: (st, note) => `पुढील स्थानक ${st}.${note ? ' ' + note + '.' : ''}`,
+      approach: (st) => `आपण ${st} स्थानकावर पोहोचत आहोत.`,
+      arrive: (st) => `हे ${st} स्थानक आहे. दरवाजे डाव्या बाजूला उघडतील.`,
+      terminus: (st) => `हे ${st} स्थानक आहे. ही ट्रेन येथे समाप्त होत आहे. कृपया उतरा.`,
+      closing: 'दरवाजे बंद होत आहेत. कृपया दरवाजांपासून दूर उभे राहा.',
+    },
+  },
 }
 
 /** Chennai's suburban railway: Tamil like the metro, but Southern Railway's EMUs and their own welcome */
@@ -146,4 +193,27 @@ const CHS: CityInfo = {
   text: { ...CITY_LIST.chn.text, welcome: 'சென்னை புறநகர் ரயில் உங்களை வரவேற்கிறது' },
 }
 
-export const CITIES: Record<City, CityInfo> = { ...CITY_LIST, chs: CHS }
+/** The Mumbai Monorail: Marathi like the metro, but short trains astride a concrete beam */
+const MNO: CityInfo = {
+  ...CITY_LIST.mum,
+  id: 'mno',
+  name: 'Mumbai Monorail',
+  brand: 'Mumbai Monorail',
+  // a real train is four 11 m coaches (44.8 m); here two car bodies, each painted as a pair of them
+  cars: 2,
+  train: 'mono',
+  text: { ...CITY_LIST.mum.text, welcome: 'मुंबई मोनोरेलमध्ये आपले स्वागत आहे' },
+}
+
+/** Mumbai's suburban railway, the locals. Real trains have 12 or 15 coaches; the platforms here are built for 6 */
+const MBS: CityInfo = {
+  ...CITY_LIST.mum,
+  id: 'mbs',
+  name: 'Mumbai Suburban',
+  brand: 'Mumbai Suburban',
+  cars: 6,
+  train: 'emu',
+  text: { ...CITY_LIST.mum.text, welcome: 'मुंबई उपनगरीय रेल्वेमध्ये आपले स्वागत आहे' },
+}
+
+export const CITIES: Record<City, CityInfo> = { blr: CITY_LIST.blr, chn: CITY_LIST.chn, chs: CHS, mum: CITY_LIST.mum, mno: MNO, mbs: MBS }

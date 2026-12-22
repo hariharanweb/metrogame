@@ -19,8 +19,8 @@ const THIRD_RAIL = 1.45
 /** Overhead line (CMRL's 25 kV AC): the contact wire's height over the rail, and the catenary's messenger wire above it */
 const WIRE_Y = 4.95
 const MESSENGER_Y = 6.05
-/** Chennai's trains take power from an overhead wire through a pantograph; Bengaluru's from a third rail */
-const overhead = () => CITY.train !== 'bmrcl'
+/** Chennai's and Mumbai's trains take power from an overhead wire through a pantograph; Bengaluru's from a third rail */
+const overhead = () => CITY.train !== 'bmrcl' && CITY.train !== 'mono'
 /** Third track at the terminus, on the far side of the island platform */
 const THIRD_X = OTHER_X + 1.65 + 6.3 + 1.65
 /** Where the third track leaves the terminus and where it has merged into the other track (m) */
@@ -36,6 +36,17 @@ const AT_GRADE_GROUND = -0.9
 let GROUND_Y = VIADUCT_GROUND
 /** Is the line being built at ground level (set with GROUND_Y when a world is made)? */
 let AT_GRADE = false
+/** Is the line a straddle-beam monorail (no deck, no rails)? */
+let MONO = false
+/** The monorail's guide beam: concrete, its top just under the coach floor, the trains' skirts hanging either side */
+const BEAM_W = 0.9
+const BEAM_H = 1.6
+const BEAM_TOP = 0.85
+const BEAM_Y = BEAM_TOP - BEAM_H / 2
+const BEAM_BOTTOM = BEAM_TOP - BEAM_H
+/** The monorail's liveries: royal pink, apple green and ice blue; each train is one of them, by its seed */
+const MONO_LIVERIES = ['#d9468f', '#7dbb3c', '#62b8dc']
+const monoLivery = (seed: number) => ({ livery: MONO_LIVERIES[Math.abs(seed) % 3], accent: LINE.accent, ink: '#ffffff' })
 /** At ground level, the railway's other pair of tracks (the main line), beyond our platform */
 const MAIN_X = [-13, -17.2]
 /** At ground level, the railway's boundary walls, either side */
@@ -91,7 +102,7 @@ function houseTex(floors: number) {
   })
 }
 /** Colours a train is painted in: the line's own, swapped briefly to build the other line's trains */
-let paint: { livery: string; accent: string } = LINE
+let paint: { livery: string; accent: string; ink: string } = LINE
 
 // extent of the line being built (set from the chosen line when a world is made)
 let LINE_START = 0
@@ -953,6 +964,7 @@ const noseTextures = (dest: string, num: string) => (CITY.train !== 'bmrcl' ? no
  * The painted cab end, seen head-on, after CMRL's Alstom Metropolis trains: a glossy royal-blue
  * nose, one big black windscreen with the orange LED destination display behind its top edge,
  * the CMRL emblem between two black lamp clusters, and a dark grey skirt and anticlimber.
+ * Mumbai's trains share the shape, with the nose in the line's colour and an "M" for the emblem.
  * Returns the colour map and an emissive map (LED glow).
  */
 function noseTexturesCmrl(dest: string, num: string) {
@@ -969,10 +981,11 @@ function noseTexturesCmrl(dest: string, num: string) {
    * in black housings, the coach number in white, and the dark buffer beam
    */
   const baseEmu = (c: CanvasRenderingContext2D) => {
+    const yellow = CITY.id === 'mbs' // Mumbai's have had yellow fronts since 2010, to be seen from far off
     const body = c.createLinearGradient(0, 0, S, 0)
-    body.addColorStop(0, '#d9d7d0')
-    body.addColorStop(0.5, '#f4f3ef')
-    body.addColorStop(1, '#d9d7d0')
+    body.addColorStop(0, yellow ? '#dca912' : '#d9d7d0')
+    body.addColorStop(0.5, yellow ? '#fbd02c' : '#f4f3ef')
+    body.addColorStop(1, yellow ? '#dca912' : '#d9d7d0')
     c.fillStyle = body
     c.fillRect(0, 0, S, S)
     c.fillStyle = pal.livery
@@ -1126,18 +1139,34 @@ function noseTexturesCmrl(dest: string, num: string) {
     c.beginPath()
     c.arc(ex, ey, 22, 0, Math.PI * 2)
     c.stroke()
-    c.lineWidth = 6
-    c.beginPath()
-    c.arc(ex, ey, 13, Math.PI * 0.3, Math.PI * 1.7)
-    c.stroke()
-    c.lineWidth = 3
-    c.beginPath()
-    c.moveTo(ex - 9, ey + 4)
-    c.quadraticCurveTo(ex, ey - 6, ex + 12, ey + 3)
-    c.stroke()
+    if (CITY.train === 'mumbai' || CITY.train === 'mono') {
+      // a white disc with an M
+      c.fillStyle = '#ffffff'
+      c.fill()
+      c.strokeStyle = '#1f7a45'
+      c.lineWidth = 5
+      c.lineJoin = 'round'
+      c.beginPath()
+      c.moveTo(ex - 11, ey + 10)
+      c.lineTo(ex - 11, ey - 9)
+      c.lineTo(ex, ey + 4)
+      c.lineTo(ex + 11, ey - 9)
+      c.lineTo(ex + 11, ey + 10)
+      c.stroke()
+    } else {
+      c.lineWidth = 6
+      c.beginPath()
+      c.arc(ex, ey, 13, Math.PI * 0.3, Math.PI * 1.7)
+      c.stroke()
+      c.lineWidth = 3
+      c.beginPath()
+      c.moveTo(ex - 9, ey + 4)
+      c.quadraticCurveTo(ex, ey - 6, ex + 12, ey + 3)
+      c.stroke()
+    }
 
     // the train's number, small, in white beside the emblem
-    c.fillStyle = '#f2f4f6'
+    c.fillStyle = CITY.train === 'mumbai' || CITY.train === 'mono' ? pal.ink : '#f2f4f6'
     c.font = '800 18px system-ui, sans-serif'
     c.textAlign = 'center'
     c.textBaseline = 'middle'
@@ -1348,7 +1377,10 @@ function drawCarSideBmrcl(c: CanvasRenderingContext2D, nose: Nose, doorT: number
 
 /** One side of a car, painted for the city's trains */
 function drawCarSide(c: CanvasRenderingContext2D, nose: Nose, doorT: number, seed: number, num: string, mirror: boolean) {
+  const was = paint
+  if (CITY.train === 'mono') paint = monoLivery(Math.floor(seed / 10)) // seed: the train's × 10 + the car
   ;(CITY.train !== 'bmrcl' ? drawCarSideCmrl : drawCarSideBmrcl)(c, nose, doorT, seed, num, mirror)
+  paint = was
 }
 
 /**
@@ -1362,12 +1394,15 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
   const L = CAR_LEN
   const rnd = mulberry(seed)
 
-  // champagne stainless body, as on CMRL's Alstom cars; white on the suburban EMUs
+  // champagne stainless body, as on CMRL's Alstom cars; white on the suburban EMUs; plain silver in Mumbai
   const emu = CITY.train === 'emu'
+  const silver = CITY.train === 'mumbai'
+  const mono = CITY.train === 'mono' // in one of its colours all over, with white stripes
+  const stripe = mono ? '#ffffff' : paint.livery
   const body = c.createLinearGradient(0, Q(TOP), 0, Q(BOTTOM))
-  body.addColorStop(0, emu ? '#f4f3ef' : '#e0d9c7')
-  body.addColorStop(0.5, emu ? '#e3e1db' : '#cbc3ae')
-  body.addColorStop(1, emu ? '#c6c3bb' : '#aea692')
+  body.addColorStop(0, emu ? '#f4f3ef' : mono ? shade(paint.livery, 0.18) : silver ? '#dfe2e6' : '#e0d9c7')
+  body.addColorStop(0.5, emu ? '#e3e1db' : mono ? paint.livery : silver ? '#c8ccd1' : '#cbc3ae')
+  body.addColorStop(1, emu ? '#c6c3bb' : mono ? shade(paint.livery, -0.22) : silver ? '#a9aeb4' : '#aea692')
   c.fillStyle = body
   c.fillRect(0, 0, W, c.canvas.height)
   c.fillStyle = 'rgba(255,255,255,0.05)'
@@ -1431,7 +1466,7 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
   // livery: the blue cant rail along the roof edge, and a slim blue stripe at the waist; on the EMUs
   // a broad violet band below the windows and a thin one over them
   const band = emu ? 0.62 : 0.13
-  c.fillStyle = paint.livery
+  c.fillStyle = stripe
   c.fillRect(0, Q(TOP), W, (TOP - 3.66) * TS)
   c.fillRect(0, Q(2.0), W, band * TS)
   if (emu) {
@@ -1446,11 +1481,11 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
     c.fillRect(P(d - 0.72), Q(3.55), 1.44 * TS, 2.55 * TS) // the opening (dark when open)
     for (const l of [d - 0.7 - o, d + o]) {
       const leaf = c.createLinearGradient(0, Q(3.55), 0, Q(1.0))
-      leaf.addColorStop(0, '#dbd4c1')
-      leaf.addColorStop(1, '#b3ab97')
+      leaf.addColorStop(0, mono ? shade(paint.livery, 0.3) : silver ? '#d6d9dd' : '#dbd4c1')
+      leaf.addColorStop(1, mono ? shade(paint.livery, 0.05) : silver ? '#b0b4ba' : '#b3ab97')
       c.fillStyle = leaf
       c.fillRect(P(l), Q(3.55), 0.7 * TS, 2.55 * TS)
-      c.fillStyle = paint.livery
+      c.fillStyle = stripe
       c.fillRect(P(l), Q(2.0), 0.7 * TS, band * TS)
       // tall narrow window with rounded corners
       const wx = P(l + 0.16)
@@ -1470,6 +1505,12 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
     c.strokeStyle = '#3a3c40'
     c.lineWidth = 3
     c.strokeRect(P(d - 0.72), Q(3.55), 1.44 * TS, 2.55 * TS)
+  }
+
+  if (mono) {
+    // each car body stands for two short coaches: the joint between them
+    c.fillStyle = '#17191c'
+    c.fillRect(P(L / 2 - 0.3), 0, 0.6 * TS, c.canvas.height)
   }
 
   // cab end: the blue of the nose wraps back along the side, raked forward at the top, with the
@@ -1511,7 +1552,7 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
   if (nose === 'rear') cab(0, -1)
 
   // train number on the body under the windows, in the two gaps between doors
-  c.fillStyle = '#3a3a3e'
+  c.fillStyle = mono ? '#ffffff' : '#3a3a3e'
   c.font = `800 ${Math.round(0.22 * TS)}px system-ui, sans-serif`
   c.textAlign = 'center'
   c.textBaseline = 'middle'
@@ -1723,6 +1764,7 @@ export class World3D {
     installTrackBend()
     paint = LINE
     AT_GRADE = !!LINE.atGrade
+    MONO = !!LINE.mono
     GROUND_Y = AT_GRADE ? AT_GRADE_GROUND : VIADUCT_GROUND
     // the Pink and Yellow Lines meet at Jayadeva Hospital: the other line crosses just past our platform
     const meet = STATIONS.find((s) => s.name === 'Jayadeva Hospital')
@@ -2047,7 +2089,44 @@ export class World3D {
     return 0
   }
 
+  /**
+   * The monorail's way: a slim concrete beam for each direction with nothing between them, the
+   * power rails (750 V DC) along their flanks, on single T-headed columns.
+   */
+  private buildBeams() {
+    const M = this.M
+    for (const tx of [0, OTHER_X]) {
+      this.box(BEAM_W, BEAM_H, LINE_LEN, M.concrete, tx, BEAM_Y, LINE_MIDZ, true, true)
+      for (const s of [-1, 1]) this.box(0.05, 0.1, LINE_LEN, M.rail, tx + s * (BEAM_W / 2 + 0.02), 0.2, LINE_MIDZ, false, false)
+    }
+    const xs: number[] = []
+    for (let x = LINE_START; x < LINE_END; x += 25) if (!this.nearStation(x)) xs.push(x)
+    const mid = OTHER_X / 2
+    const HEAD = 1.1
+    const colH = BEAM_BOTTOM - HEAD - GROUND_Y
+    const cols = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.75, 0.75, colH, 16), M.concrete, xs.length)
+    const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(OTHER_X + 1.7, HEAD, 1.5), M.concreteDark, xs.length)
+    const m = new THREE.Matrix4()
+    xs.forEach((x, i) => {
+      cols.setMatrixAt(i, m.makeTranslation(mid, GROUND_Y + colH / 2, -x))
+      heads.setMatrixAt(i, m.makeTranslation(mid, BEAM_BOTTOM - HEAD / 2, -x))
+    })
+    this.add(cols, true, true)
+    this.add(heads, true, true)
+  }
+
+  /** On the monorail there is no deck to stand a post on: carry it on an arm out from under the beam */
+  private postArm(sx: number, s: number): THREE.Mesh[] {
+    if (!MONO) return []
+    const beam = sx < 0 ? 0 : OTHER_X
+    return [
+      this.box(Math.abs(sx - beam), 0.14, 0.14, this.M.post, (sx + beam) / 2, BEAM_BOTTOM + 0.12, -s, false, false),
+      this.box(0.12, 1.8, 0.12, this.M.post, sx, BEAM_BOTTOM + 0.95, -s, false, false),
+    ]
+  }
+
   private buildViaduct() {
+    if (MONO) return this.buildBeams()
     const M = this.M
     if (AT_GRADE) {
       // a ballasted bed on a low bank, the shoulders sloping off into the ground
@@ -2398,7 +2477,7 @@ export class World3D {
       this.box(0.08, 0.35, len, fascia, xc - out * 3.55, 5.55 - 0.1 * 3.55 * -1, zc, false, false)
       for (let u = a + 7; u < b; u += 9) this.box(0.12, 0.06, 1.2, M.lamp, xc - out * 1.6, 5.0, -u, false, false)
     }
-    // name boards: yellow, black lettering, Tamil over English, on two legs at each end of each platform
+    // name boards: yellow, black lettering, the local language over English, on two legs at each end of each platform
     const tex = canvasTex(512, 160, (c) => {
       c.fillStyle = '#1b1b1b'
       c.fillRect(0, 0, 512, 160)
@@ -2477,6 +2556,7 @@ export class World3D {
     const sIn = dir > 0 ? d.from : d.to // the end the ramp comes down to
     const sFar = dir > 0 ? d.to : d.from
     const Y = GROUND_Y + 0.5 // top of the yard's slab
+    const YT = Y + (MONO ? 0.5 : 0) // level of the yard's tracks: a monorail's beams stand higher, clear of the trains' skirts
     const sLo = Math.min(d.from, d.to)
     const sHi = Math.max(d.from, d.to)
     const len = sHi - sLo
@@ -2518,12 +2598,13 @@ export class World3D {
     const ballast = mat('#7d776e', { roughness: 1 })
     const asphalt = mat('#4a4d52', { roughness: 0.95 })
     const lawn = mat('#7fa65a', { roughness: 1 })
-    const TRACK: [number, number, THREE.Material, number, number][] = [
+    const BEAM: [number, number, THREE.Material, number, number][] = [[BEAM_W, BEAM_H, M.concrete, 0, BEAM_Y]]
+    const TRACK: [number, number, THREE.Material, number, number][] = MONO ? BEAM : [
       [3.2, 0.3, ballast, 0, -0.05],
       [0.08, 0.16, M.rail, -0.75, 0.25],
       [0.08, 0.16, M.rail, 0.75, 0.25],
     ]
-    const DECK: [number, number, THREE.Material, number, number][] = [
+    const DECK: [number, number, THREE.Material, number, number][] = MONO ? BEAM : [
       [5.2, 2.2, M.concrete, 0, -1.1],
       [2.6, 0.2, M.plinth, 0, 0],
       [0.08, 0.16, M.rail, -0.75, 0.18],
@@ -2543,6 +2624,7 @@ export class World3D {
     /** Sleepers under every stretch of yard track, gathered into one instanced mesh at the end */
     const sleepers: { x: number; s: number; yaw: number }[] = []
     const sleepAlong = (x0: number, s0: number, x1: number, s1: number) => {
+      if (MONO) return
       const L = Math.hypot(x1 - x0, s1 - s0)
       const yaw = Math.atan2(-(x1 - x0), s1 - s0)
       for (let u = 0.4; u < L; u += 0.75) sleepers.push({ x: x0 + ((x1 - x0) * u) / L, s: s0 + ((s1 - s0) * u) / L, yaw })
@@ -2552,15 +2634,15 @@ export class World3D {
     const rampX = 12
     const LEAD_X = 46 // the ramp lands on the first siding; the ladder of points fans out from there
     run(OTHER_X, d.ramp - dir * 140, 0, rampX, d.ramp, 0, DECK)
-    run(rampX, d.ramp, 0, LEAD_X, sIn, Y, [...DECK, [0.25, 1, M.concrete, -2.48, 0.5], [0.25, 1, M.concrete, 2.48, 0.5]])
+    run(rampX, d.ramp, 0, LEAD_X, sIn, YT, MONO ? DECK : [...DECK, [0.25, 1, M.concrete, -2.48, 0.5], [0.25, 1, M.concrete, 2.48, 0.5]])
     const span = Math.abs(sIn - d.ramp)
     for (let u = 20; u < span; u += 28) {
       const t = u / span
       const x = rampX + (LEAD_X - rampX) * t
-      const h = Y * t - 2.2 - GROUND_Y
+      const h = MONO ? YT * t + BEAM_BOTTOM - 1 - GROUND_Y : Y * t - 2.2 - GROUND_Y
       if (h > 1.2) {
-        blk(1.8, h, 1.8, M.concrete, x, GROUND_Y + h / 2, d.ramp + dir * u)
-        blk(6, 1, 2.2, M.concreteDark, x, GROUND_Y + h + 0.5, d.ramp + dir * u, false)
+        blk(MONO ? 1.2 : 1.8, h, MONO ? 1.2 : 1.8, M.concrete, x, GROUND_Y + h / 2, d.ramp + dir * u)
+        blk(MONO ? 1.8 : 6, 1, MONO ? 1.4 : 2.2, M.concreteDark, x, GROUND_Y + h + 0.5, d.ramp + dir * u, false)
       }
       if (ohl) pole(x + 2.3, Y * t, d.ramp + dir * u, x)
     }
@@ -2595,7 +2677,7 @@ export class World3D {
     const LEAD = 170 // along the line, from the ramp's foot to the last branch
     const branchS = (x: number) => sIn + (dir * LEAD * (x - LEAD_X)) / (lastX - LEAD_X)
     const tFar = sFar - dir * 14
-    run(LEAD_X, sIn, Y, lastX, branchS(lastX), Y, TRACK)
+    run(LEAD_X, sIn, YT, lastX, branchS(lastX), YT, TRACK)
     sleepAlong(LEAD_X, sIn, lastX, branchS(lastX))
     // shed: from where the inner tracks run into it, to the back wall
     const SX0 = 90
@@ -2612,9 +2694,9 @@ export class World3D {
       const lo = Math.min(branchS(x), shed ? shedA : tFar)
       const hi = Math.max(branchS(x), shed ? shedA : tFar)
       if (hi > lo) {
-        for (const [w, h, m, ox, oy] of TRACK) blk(w, h, hi - lo, m, x + ox, Y + oy, (lo + hi) / 2, false)
-        if (!ohl) blk(0.17, 0.07, hi - lo, M.thirdRail, x + 1.45, Y + 0.4, (lo + hi) / 2, false)
-        else {
+        for (const [w, h, m, ox, oy] of TRACK) blk(w, h, hi - lo, m, x + ox, YT + oy, (lo + hi) / 2, false)
+        if (!ohl && !MONO) blk(0.17, 0.07, hi - lo, M.thirdRail, x + 1.45, Y + 0.4, (lo + hi) / 2, false)
+        else if (ohl) {
           for (let s = lo + 12; s < hi - 4; s += 40) pole(x + 3.5, Y, s, x)
         }
         sleepAlong(x, lo, x, hi)
@@ -2623,7 +2705,8 @@ export class World3D {
         const pl = shedLen - 6
         blk(1.3, 0.04, pl, pit, x, Y + 0.02, shedMid, false)
         for (const sx of [-1.2, 1.2]) blk(0.18, 0.03, pl, safety, x + sx, Y + 0.03, shedMid, false)
-        for (const rx of [-0.75, 0.75]) {
+        if (MONO) blk(BEAM_W, BEAM_H, pl, M.concrete, x, YT + BEAM_Y, shedMid, false)
+        else for (const rx of [-0.75, 0.75]) {
           blk(0.3, 0.9, pl, M.concreteDark, x + rx, Y + 0.45, shedMid, false)
           blk(0.08, 0.16, pl, M.rail, x + rx, Y + 0.98, shedMid, false)
         }
@@ -2758,7 +2841,7 @@ export class World3D {
     put(sl, false)
 
     // ---- trains: two out on the sidings, one over the pit in the shed ----
-    const park = (x: number, frontS: number, y = Y + 0.25) => {
+    const park = (x: number, frontS: number, y = YT + 0.25) => {
       const t = this.buildTrain(500 + Math.round(frontS) + x, d.local)
       this.root.remove(t.group)
       group.add(t.group)
@@ -2769,7 +2852,7 @@ export class World3D {
     const end = Math.max(branchS(stabling[4]), tFar) - 8
     park(stabling[0], end)
     park(stabling[3], end - 160)
-    park(shedTracks[1], Math.max(shedA, shedB) - 12, Y + 0.98)
+    park(shedTracks[1], Math.max(shedA, shedB) - 12, MONO ? YT + 0.25 : Y + 0.98)
 
     // ---- the depot staff, in orange vests and white helmets ----
     const crew: [number, number, number][] = [
@@ -3068,7 +3151,7 @@ export class World3D {
     doors.forEach((d, i) => marks.setMatrixAt(i, m.makeTranslation(edge + back * 0.95, 1.112, -d)))
     this.add(marks, false, true)
     // stickers on the third rail cover, facing the platform
-    if (overhead()) return
+    if (overhead() || MONO) return
     if (!this.dangerMat) this.dangerMat = new THREE.MeshStandardMaterial({ map: dangerTex(), roughness: 0.6 })
     const rx = side > 0 ? THIRD_RAIL - 0.087 : OTHER_X - THIRD_RAIL + 0.087
     const n = Math.floor(len / 8)
@@ -3588,6 +3671,7 @@ export class World3D {
         c.fillText(String(kmh), 64, 68)
       })
       this.box(0.08, 2.4, 0.08, M.post, DECK_L + 0.1, 2.2, -x, false, false)
+      this.postArm(DECK_L + 0.1, x)
       const s = new THREE.Mesh(new THREE.CircleGeometry(0.5, 32), new THREE.MeshStandardMaterial({ map: tex, transparent: true }))
       s.position.set(DECK_L + 0.1, 3.5, -x + 0.06)
       this.root.add(s)
@@ -3611,6 +3695,7 @@ export class World3D {
     const sx = g.dir > 0 ? DECK_L + 0.1 : OTHER_X - DECK_L - 0.1
     const face = g.dir > 0 ? 0.18 : -0.18
     for (const s of g.signals) {
+      for (const a of this.postArm(sx, s.x)) this.signalGroup.add(a)
       this.signalGroup.add(this.box(0.14, 3.6, 0.14, this.M.post, sx, 2.0, -s.x, false, false))
       this.signalGroup.add(this.box(0.6, 1.4, 0.35, new THREE.MeshStandardMaterial({ color: '#15181b' }), sx, 4.3, -s.x, true, false))
       const red = new THREE.MeshStandardMaterial({ color: '#3a1a1a', emissive: '#ff2a20', emissiveIntensity: 0 })
@@ -3635,7 +3720,10 @@ export class World3D {
     const frontLamp = lampMat()
     const rearLamp = lampMat()
     const num = trainNumber(seed, LINE.id)
+    const was = paint
+    if (MONO) paint = monoLivery(seed)
     const noseTex = noseTextures(dest, num)
+    paint = was
     const noseMat = new THREE.MeshStandardMaterial({ map: noseTex.map, emissive: '#ffffff', emissiveMap: noseTex.glow, emissiveIntensity: 1.3, metalness: 0.35, roughness: 0.25 })
 
     for (let k = 0; k < CARS; k++) {
@@ -3672,7 +3760,26 @@ export class World3D {
       body.castShadow = true
       car.add(body)
 
+      if (MONO) {
+        // astride the beam: skirts hang down either side of it over the guide wheels, and a black
+        // bellows rings the joint between the two coaches this body stands for
+        for (const side of [-1, 1]) {
+          for (const u of [CAR_LEN * 0.25, CAR_LEN * 0.75]) {
+            const skirt = new THREE.Mesh(new THREE.BoxGeometry(CAR_LEN / 2 - 0.9, 1.4, 0.62), M.dark)
+            skirt.position.set(u, 0.3, side * 0.9)
+            skirt.castShadow = true
+            car.add(skirt)
+          }
+          const bellows = new THREE.Mesh(new THREE.BoxGeometry(0.6, TOP - BOTTOM, 0.05), M.dark)
+          bellows.position.set(CAR_LEN / 2, (TOP + BOTTOM) / 2, side * (WIDTH / 2 + 0.01))
+          car.add(bellows)
+        }
+        const top = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.06, WIDTH - 0.1), M.dark)
+        top.position.set(CAR_LEN / 2, TOP + 0.02, 0)
+        car.add(top)
+      }
       // underframe, bogies, roof unit
+      if (!MONO) {
       const under = new THREE.Mesh(new THREE.BoxGeometry(CAR_LEN - 3, 0.25, 2.3), M.dark)
       under.position.set(CAR_LEN / 2, 0.85, 0)
       car.add(under)
@@ -3689,6 +3796,7 @@ export class World3D {
             car.add(wheel)
           }
         }
+      }
       }
       if (CITY.train === 'emu') {
         // non-AC EMU: a row of roof ventilators instead of an air-conditioning pod, and a headlight
@@ -3709,10 +3817,13 @@ export class World3D {
           car.add(hl)
         }
       } else {
-        const ac = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.38, 1.9), M.shell)
-        ac.position.set(CAR_LEN / 2, TOP + 0.3, 0)
-        ac.castShadow = true
-        car.add(ac)
+        // one roof unit in the middle of the car, or one on each of the monorail's short coaches
+        for (const u of MONO ? [CAR_LEN * 0.25, CAR_LEN * 0.75] : [CAR_LEN / 2]) {
+          const ac = new THREE.Mesh(new THREE.BoxGeometry(MONO ? 3.2 : 6.5, 0.38, 1.9), M.shell)
+          ac.position.set(u, TOP + 0.3, 0)
+          ac.castShadow = true
+          car.add(ac)
+        }
       }
       // CMRL: a single-arm pantograph on each of the two middle cars, at their outer ends, up against the wire
       if (overhead() && CARS > 2) {
@@ -3726,10 +3837,10 @@ export class World3D {
         // coupler housing under the nose: yellow on BMRCL's trains, dark on CMRL's
         const coupler = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.36, 0.5), CITY.train !== 'bmrcl' ? M.dark : M.yellow)
         coupler.position.set(front ? CAR_LEN + 0.15 : -0.15, 0.72, 0)
-        car.add(coupler)
+        if (!MONO) car.add(coupler) // the beam is where a coupler would be
         const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.36), M.dark)
         head.position.set(front ? CAR_LEN + 0.5 : -0.5, 0.72, 0)
-        car.add(head)
+        if (!MONO) car.add(head)
 
         const lampMatHere = front ? frontLamp : rearLamp
         // lamps at the lower corners: slim clusters on BMRCL's trains, a row of round lamps in
