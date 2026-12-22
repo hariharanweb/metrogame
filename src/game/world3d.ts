@@ -44,9 +44,12 @@ const BEAM_H = 1.6
 const BEAM_TOP = 0.85
 const BEAM_Y = BEAM_TOP - BEAM_H / 2
 const BEAM_BOTTOM = BEAM_TOP - BEAM_H
-/** The monorail's liveries: royal pink, apple green and ice blue; each train is one of them, by its seed */
-const MONO_LIVERIES = ['#d9468f', '#7dbb3c', '#62b8dc']
-const monoLivery = (seed: number) => ({ livery: MONO_LIVERIES[Math.abs(seed) % 3], accent: LINE.accent, ink: '#ffffff' })
+/**
+ * The monorails' liveries; each train is in one of them, by its seed. Mumbai's are royal pink, apple green
+ * and ice blue. Chennai's was never built, so its teal, orange and violet are made up.
+ */
+const MONO_LIVERIES = { mumbai: ['#d9468f', '#7dbb3c', '#62b8dc'], chennai: ['#12968c', '#e2672b', '#7a4bc0'] }
+const monoLivery = (seed: number) => ({ livery: MONO_LIVERIES[CITY.id === 'cmo' ? 'chennai' : 'mumbai'][Math.abs(seed) % 3], accent: LINE.accent, ink: '#ffffff' })
 /** At ground level, the railway's other pair of tracks (the main line), beyond our platform */
 const MAIN_X = [-13, -17.2]
 /** At ground level, the railway's boundary walls, either side */
@@ -1139,7 +1142,7 @@ function noseTexturesCmrl(dest: string, num: string) {
     c.beginPath()
     c.arc(ex, ey, 22, 0, Math.PI * 2)
     c.stroke()
-    if (CITY.train === 'mumbai' || CITY.train === 'mono') {
+    if (CITY.area === 'Mumbai') {
       // a white disc with an M
       c.fillStyle = '#ffffff'
       c.fill()

@@ -24,6 +24,7 @@ const spokenEn = (st: Station) =>
     .replace(/^KMC$/, 'K M C')
     .replace(/^CMBT$/, 'C M B T')
     .replace('PTC', 'P T C')
+    .replace('SRMC', 'S R M C')
     .replace('St. Thomas', 'Saint Thomas')
     .replace('CSMI Airport - T', 'Chhatrapati Shivaji Maharaj International Airport, Terminal ')
     .replace('CSMT Metro', 'Chhatrapati Shivaji Maharaj Terminus Metro')

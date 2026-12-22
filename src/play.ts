@@ -59,7 +59,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   const pickLine = (l: (typeof LINES)[LineId]) =>
     `<a href="#/${passenger ? 'ride' : 'play'}/${l.id}" class="${l.id === LINE.id ? 'on' : ''}" style="--c:${l.accent}"><i></i>${esc(l.name)}<small>${esc(l.stations[0].name)} – ${esc(l.stations[l.stations.length - 1].name)}</small></a>`
   const linePicker = `<div class="city-pick">${(Object.keys(CITIES) as City[])
-    .map((c) => `<a href="#/${passenger ? 'ride' : 'play'}/${linesOf(c)[0].id}" class="${c === CITY.id ? 'on' : ''}"><b>${esc(CITIES[c].name)}</b><small>${esc(CITIES[c].brand)}</small></a>`)
+    .map((c) => `<a href="#/${passenger ? 'ride' : 'play'}/${linesOf(c)[0].id}" class="${c === CITY.id ? 'on' : ''}"><b>${esc(CITIES[c].name)}</b><small>${esc(CITIES[c].tagline ?? CITIES[c].brand)}</small></a>`)
     .join('')}</div><div class="line-pick">${linesOf(CITY.id).map(pickLine).join('')}</div>`
   /** A phone-sized screen: shorter labels on the buttons */
   const small = matchMedia('(max-width: 560px), (max-height: 480px)')

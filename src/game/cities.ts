@@ -2,7 +2,7 @@
 // and Mumbai Metro, apart from the lines themselves: the language on the boards and in the
 // announcements, the operator's name, and the trains it runs.
 
-export type City = 'blr' | 'chn' | 'chs' | 'mum' | 'mno' | 'mbs'
+export type City = 'blr' | 'chn' | 'chs' | 'cmo' | 'mum' | 'mno' | 'mbs'
 /** The city's own language, shown above the English (BCP 47 code, also used to pick a voice) */
 export type LocalLang = 'kn' | 'ta' | 'mr'
 
@@ -13,6 +13,8 @@ export interface CityInfo {
   area: string
   /** What the operator calls itself to passengers */
   brand: string
+  /** Shown under the name on the start screen's city switch, in place of the brand */
+  tagline?: string
   lang: LocalLang
   /** The language's name in its own script, and a one-letter short form, for the language button */
   langName: string
@@ -26,7 +28,7 @@ export interface CityInfo {
   /**
    * Which trains: BMRCL's silver BEML sets with line-coloured bands, CMRL's blue-nosed Alstom sets,
    * the suburban EMUs (white with violet bands in Chennai, white and purple with a yellow front in Mumbai), Mumbai's stainless sets with the
-   * nose and stripes in the line's colour, or the Mumbai Monorail's pink, green and blue straddle-beam trains
+   * nose and stripes in the line's colour, or the monorails' straddle-beam trains, each in one of the city's bright colours
    */
   train: 'bmrcl' | 'cmrl' | 'emu' | 'mumbai' | 'mono'
   /** Words on the signs and screens, in the local language */
@@ -61,7 +63,7 @@ export interface CityInfo {
   }
 }
 
-const CITY_LIST: Omit<Record<City, CityInfo>, 'chs' | 'mno' | 'mbs'> = {
+const CITY_LIST: Omit<Record<City, CityInfo>, 'chs' | 'cmo' | 'mno' | 'mbs'> = {
   blr: {
     id: 'blr',
     name: 'Bengaluru',
@@ -193,6 +195,19 @@ const CHS: CityInfo = {
   text: { ...CITY_LIST.chn.text, welcome: 'சென்னை புறநகர் ரயில் உங்களை வரவேற்கிறது' },
 }
 
+/** The Chennai Monorail: planned from 2006, dropped for the metro and never built. Tamil, on straddle-beam trains */
+const CMO: CityInfo = {
+  ...CITY_LIST.chn,
+  id: 'cmo',
+  name: 'Chennai Monorail',
+  brand: 'Chennai Monorail',
+  tagline: 'Planned, never built',
+  // the plan was for four short coaches: two car bodies, each painted as a pair, as in Mumbai
+  cars: 2,
+  train: 'mono',
+  text: { ...CITY_LIST.chn.text, welcome: 'சென்னை மோனோரெயில் உங்களை வரவேற்கிறது' },
+}
+
 /** The Mumbai Monorail: Marathi like the metro, but short trains astride a concrete beam */
 const MNO: CityInfo = {
   ...CITY_LIST.mum,
@@ -216,4 +231,4 @@ const MBS: CityInfo = {
   text: { ...CITY_LIST.mum.text, welcome: 'मुंबई उपनगरीय रेल्वेमध्ये आपले स्वागत आहे' },
 }
 
-export const CITIES: Record<City, CityInfo> = { blr: CITY_LIST.blr, chn: CITY_LIST.chn, chs: CHS, mum: CITY_LIST.mum, mno: MNO, mbs: MBS }
+export const CITIES: Record<City, CityInfo> = { blr: CITY_LIST.blr, chn: CITY_LIST.chn, chs: CHS, cmo: CMO, mum: CITY_LIST.mum, mno: MNO, mbs: MBS }

@@ -33,7 +33,7 @@ export type Dir = 1 | -1
 export const terminusOf = (dir: Dir) => (dir > 0 ? LAST : 0)
 export const originOf = (dir: Dir) => (dir > 0 ? 0 : LAST)
 
-// Train: 6 coaches (137 m) in Bengaluru, 4 (91 m) in Chennai, 6 or 4 in Mumbai, 2 (45 m) on its monorail; set with the line (setLine)
+// Train: 6 coaches (137 m) in Bengaluru, 4 (91 m) in Chennai, 6 or 4 in Mumbai, 2 (45 m) on the monorails; set with the line (setLine)
 export let CARS = 6
 export const CAR_LEN = 22
 export const CAR_GAP = 1
@@ -83,10 +83,11 @@ export type BlrLineId = 'purple' | 'green' | 'yellow' | 'pink' | 'blue' | 'orang
 export type ChnLineId = 'chn-blue' | 'chn-green' | 'chn-purple' | 'chn-orange' | 'chn-red'
 export type ChsLineId = 'chs-north' | 'chs-west' | 'chs-south' | 'chs-northwest' | 'chs-mrts'
 export type MumLineId = 'mum-blue' | 'mum-yellow' | 'mum-aqua' | 'mum-green' | 'mum-green11' | 'mum-orange' | 'mum-pink' | 'mum-red' | 'mum-gold'
+export type CmoLineId = 'cmo-velachery' | 'cmo-kathipara' | 'cmo-vadapalani'
 export type MbsLineId =
   | 'mbs-western' | 'mbs-dahanu' | 'mbs-central' | 'mbs-kasara' | 'mbs-khopoli' | 'mbs-harbour' | 'mbs-goregaon'
   | 'mbs-trans' | 'mbs-vashi' | 'mbs-port' | 'mbs-vasai' | 'mbs-roha'
-export type LineId = BlrLineId | ChnLineId | ChsLineId | MumLineId | 'mono' | MbsLineId
+export type LineId = BlrLineId | ChnLineId | ChsLineId | CmoLineId | MumLineId | 'mono' | MbsLineId
 
 /** CMRL's royal blue: the cab ends and the stripes along every train */
 export const CMRL_BLUE = '#1e4fc8'
@@ -138,7 +139,7 @@ export interface Line {
   atGrade?: boolean
   /** The line this is a section or branch of: what boards at other lines' stations call it */
   group?: { name: string; local: string }
-  /** Runs astride a concrete beam instead of on rails (the Mumbai Monorail) */
+  /** Runs astride a concrete beam instead of on rails (the monorails) */
   mono?: boolean
   /** Coaches per train, where it differs from the rest of the city's */
   cars?: number
@@ -1818,10 +1819,106 @@ const MBS_DEPOTS: Record<MbsLineId, Depot[]> = {
   'mbs-roha': [],
 }
 
+// Chennai Monorail, after its Wikipedia article: never built. These are the three corridors (57 km) of
+// the plan as revised in 2012, before the metro took their place; the stops are the ones the article names for each
+// (11 of the 14 planned on the Vandalur line, 11 of 12 on the Vadapalani line), spread over its length.
+const CHENNAI_MONORAIL = { name: 'Monorail', local: 'மோனோரெயில் வழித்தடம்' }
+const POONAMALLEE_SHARED: Stop[] = [
+  ['Poonamallee', 'பூந்தமல்லி'],
+  ['Karayanchavadi', 'கரையான்சாவடி'],
+  ['Kumananchavadi', 'குமணன்சாவடி'],
+]
+
+const CMO_LINES: Record<CmoLineId, LineDef> = {
+  // Vandalur → Velachery: 23 km
+  'cmo-velachery': {
+    ...line(
+      'cmo-velachery',
+      'Velachery Line',
+      'வேளச்சேரி வழித்தடம்',
+      { accent: '#0f9a8f', livery: '#0f9a8f', soft: '#a3ddd8', ink: '#ffffff' },
+      [
+        ['Vandalur', 'வண்டலூர்'],
+        ['Perungalathur', 'பெருங்களத்தூர்'],
+        ['Irumbuliyur', 'இரும்புலியூர்'],
+        ['Tambaram East', 'தாம்பரம் கிழக்கு'],
+        ['Selaiyur Camp Road', 'சேலையூர் கேம்ப் ரோடு'],
+        ['Sembakkam', 'செம்பாக்கம்'],
+        ['Gowriwakkam', 'கௌரிவாக்கம்'],
+        ['Medavakkam', 'மேடவாக்கம்'],
+        ['Pallikaranai', 'பள்ளிக்கரணை'],
+        ['Narayanapuram', 'நாராயணபுரம்'],
+        ['Velachery', 'வேளச்சேரி'],
+      ],
+      23000,
+      1001,
+    ),
+    group: CHENNAI_MONORAIL,
+    mono: true,
+  },
+  // Poonamallee → Kathipara Junction: 16 km
+  'cmo-kathipara': {
+    ...line(
+      'cmo-kathipara',
+      'Kathipara Line',
+      'கத்திப்பாரா வழித்தடம்',
+      { accent: '#e2672b', livery: '#e2672b', soft: '#f7c3a8', ink: '#ffffff' },
+      [
+        ...POONAMALLEE_SHARED,
+        ['Kattupakkam', 'காட்டுப்பாக்கம்'],
+        ['Iyyappanthangal', 'ஐயப்பன்தாங்கல்'],
+        ['SRMC Hospital', 'எஸ்.ஆர்.எம்.சி மருத்துவமனை'],
+        ['Porur', 'போரூர்'],
+        ['Ramapuram', 'ராமாபுரம்'],
+        ['Nandambakkam', 'நந்தம்பாக்கம்'],
+        ['Butt Road', 'பட் சாலை'],
+        ['Kathipara Junction', 'கத்திப்பாரா சந்திப்பு'],
+      ],
+      16000,
+      1002,
+    ),
+    group: CHENNAI_MONORAIL,
+    mono: true,
+  },
+  // Poonamallee → Vadapalani Junction: 18 km
+  'cmo-vadapalani': {
+    ...line(
+      'cmo-vadapalani',
+      'Vadapalani Line',
+      'வடபழனி வழித்தடம்',
+      { accent: '#7a4bc0', livery: '#7a4bc0', soft: '#d2c0ee', ink: '#ffffff' },
+      [
+        ...POONAMALLEE_SHARED,
+        ['Velappanchavadi', 'வேலப்பன்சாவடி'],
+        ['Vanagaram', 'வானகரம்'],
+        ['Maduravoyal', 'மதுரவாயல்'],
+        ['Alapakkam', 'ஆலப்பாக்கம்'],
+        ['Porur', 'போரூர்'],
+        ['Valasaravakkam', 'வளசரவாக்கம்'],
+        ['Virugambakkam', 'விருகம்பாக்கம்'],
+        ['Vadapalani Junction', 'வடபழனி சந்திப்பு'],
+      ],
+      18000,
+      1003,
+    ),
+    group: CHENNAI_MONORAIL,
+    mono: true,
+  },
+}
+
+// Depots were planned at Poonamallee and Vadapalani; none was named for the Velachery line
+const POONAMALLEE_MONO: Depot = { name: 'Poonamallee Depot', local: 'பூந்தமல்லி பணிமனை', near: 'Poonamallee' }
+const CMO_DEPOTS: Record<CmoLineId, Depot[]> = {
+  'cmo-velachery': [],
+  'cmo-kathipara': [POONAMALLEE_MONO],
+  'cmo-vadapalani': [POONAMALLEE_MONO, { name: 'Vadapalani Depot', local: 'வடபழனி பணிமனை', near: 'Vadapalani Junction' }],
+}
+
 const ALL_LINES: Line[] = [
   ...Object.values(BLR_LINES).map((l): Line => ({ ...l, city: 'blr', depots: BLR_DEPOTS[l.id as BlrLineId] })),
   ...Object.values(CHN_LINES).map((l): Line => ({ ...l, city: 'chn', depots: CHN_DEPOTS[l.id as ChnLineId] })),
   ...Object.values(CHS_LINES).map((l): Line => ({ ...l, city: 'chs', depots: CHS_DEPOTS[l.id as ChsLineId] })),
+  ...Object.values(CMO_LINES).map((l): Line => ({ ...l, city: 'cmo', depots: CMO_DEPOTS[l.id as CmoLineId] })),
   ...Object.values(MUM_LINES).map((l): Line => ({ ...l, city: 'mum', depots: MUM_DEPOTS[l.id as MumLineId] })),
   { ...MONO_LINE, city: 'mno', depots: [{ name: 'Wadala Depot', local: 'वडाळा डेपो', near: 'Wadala Depot' }] },
   ...Object.values(MBS_LINES).map((l): Line => ({ ...l, city: 'mbs', depots: MBS_DEPOTS[l.id as MbsLineId] })),
@@ -1839,6 +1936,11 @@ const SAME_STATION: [string, string][] = [
   ['Chetpet', 'Chetpet Metro'],
   ['Tirusulam', 'Chennai Airport'],
   ['Park Town', 'Puratchi Thalaivar Dr. M.G.R. Central'],
+  ['Tambaram East', 'Tambaram'],
+  ['Medavakkam', 'Medavakkam Junction'],
+  ['Porur', 'Porur Junction'],
+  ['Kathipara Junction', 'Arignar Anna Alandur'],
+  ['Vadapalani Junction', 'Vadapalani'],
   ['D N Nagar', 'Andheri (West)'],
   ['Western Express Highway', 'Gundavali'],
   ['Adarsh Nagar', 'Lower Oshiwara'],
