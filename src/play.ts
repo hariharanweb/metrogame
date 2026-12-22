@@ -75,7 +75,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
       <div class="pis-meta"><span id="hud-clock">00:00</span><span id="hud-due"></span></div>
     </div>
     <div class="route${STATIONS.length > 8 ? ' long' : ''}${STATIONS.length > 20 ? ' xlong' : ''}" id="hud-route">
-      <span class="route-logo">namma<b>metro</b></span>
+      <span class="route-logo">${CITY.id === 'blr' ? 'namma<b>metro</b>' : esc(CITY.brand)}</span>
       ${STATIONS.map(
         (s, i) =>
           `${i ? '<span class="chev" data-seg="' + i + '">' + '<i>‹</i>'.repeat(chevN) + '</span>' : ''}<span class="stop${s.note ? ' xfer' : ''}" data-st="${i}"><i></i><em>${esc(s.name)}</em>${s.note ? `<small>${esc(s.note)}</small>` : ''}</span>`,

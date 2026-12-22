@@ -81,7 +81,8 @@ export interface Curve {
 
 export type BlrLineId = 'purple' | 'green' | 'yellow' | 'pink' | 'blue' | 'orange' | 'red' | 'grey' | 'black'
 export type ChnLineId = 'chn-blue' | 'chn-green' | 'chn-purple' | 'chn-orange' | 'chn-red'
-export type LineId = BlrLineId | ChnLineId
+export type ChsLineId = 'chs-north' | 'chs-west' | 'chs-south' | 'chs-northwest' | 'chs-mrts'
+export type LineId = BlrLineId | ChnLineId | ChsLineId
 
 /** CMRL's royal blue: the cab ends and the stripes along every train */
 export const CMRL_BLUE = '#1e4fc8'
@@ -129,6 +130,8 @@ export interface Line {
   curves: Curve[]
   /** Train depots along the line (see DEPOTS) */
   depots: Depot[]
+  /** Runs at ground level on a ballasted bed, not on a viaduct (the suburban lines) */
+  atGrade?: boolean
 }
 
 function rng(seed: number) {
@@ -853,10 +856,201 @@ const CHN_DEPOTS: Record<ChnLineId, Depot[]> = {
   'chn-red': [{ name: 'Madhavaram Depot', local: 'மாதவரம் பணிமனை', near: 'Madhavaram Milk Colony' }],
 }
 
+// Chennai Suburban Railway, after the Chennai Suburban Rail Network map: four Southern Railway
+// lines at ground level out of Moore Market Complex (beside Central) and Chennai Beach, and the
+// elevated MRTS down the Buckingham Canal to Velachery. All 25 kV AC, worked by EMUs.
+
+/** Southern Railway's EMU violet: the bands along every suburban train */
+export const EMU_VIOLET = '#5b2c8f'
+
+const NORTH_SHARED: Stop[] = [
+  ['Tondiarpet', 'தண்டையார்பேட்டை'],
+  ['V.O.C. Nagar', 'வ.உ.சி. நகர்'],
+  ['Tiruvottiyur', 'திருவொற்றியூர்'],
+  ['Wimco Nagar', 'விம்கோ நகர்'],
+  ['Kathivakkam', 'கத்திவாக்கம்'],
+  ['Ennore', 'எண்ணூர்'],
+  ['Attipattu Pudunagar', 'அத்திப்பட்டு புதுநகர்'],
+  ['Attipattu', 'அத்திப்பட்டு'],
+  ['Nandiambakkam', 'நந்தியம்பாக்கம்'],
+  ['Minjur', 'மீஞ்சூர்'],
+  ['Anuppambattu', 'அனுப்பம்பட்டு'],
+  ['Ponneri', 'பொன்னேரி'],
+]
+const WEST_SHARED: Stop[] = [
+  ['Perambur', 'பெரம்பூர்'],
+  ['Perambur Carriage Works', 'பெரம்பூர் கேரேஜ் வொர்க்ஸ்'],
+  ['Perambur Loco Works', 'பெரம்பூர் லோகோ வொர்க்ஸ்'],
+  ['Villivakkam', 'வில்லிவாக்கம்'],
+  ['Korattur', 'கொரட்டூர்'],
+  ['Pattaravakkam', 'பட்டரவாக்கம்'],
+  ['Ambattur', 'அம்பத்தூர்'],
+  ['Thirumullaivoyal', 'திருமுல்லைவாயல்'],
+  ['Annanur', 'அண்ணனூர்'],
+  ['Avadi', 'ஆவடி'],
+  ['Hindu College', 'இந்துக் கல்லூரி'],
+  ['Pattabiram', 'பட்டாபிராம்'],
+  ['Tiruninravur', 'திருநின்றவூர்'],
+  ['Veppampattu', 'வேப்பம்பட்டு'],
+  ['Sevvapet Road', 'செவ்வாப்பேட்டை சாலை'],
+  ['Putlur', 'புட்லூர்'],
+  ['Thiruvallur', 'திருவள்ளூர்'],
+]
+const MOORE_MARKET: Stop = ['Moore Market Complex', 'மூர் மார்க்கெட் வளாகம்']
+const BASIN_BRIDGE: Stop = ['Basin Bridge', 'பேசின் பாலம்']
+
+const CHS_LINES: Record<ChsLineId, LineDef> = {
+  // North Line, Moore Market Complex → Gummidipoondi: 48 km up the coast past Ennore
+  'chs-north': {
+    ...line(
+      'chs-north',
+      'North Line',
+      'வடக்கு வழித்தடம்',
+      { accent: '#1f3fd6', livery: EMU_VIOLET, soft: '#a9b6f2', ink: '#ffffff' },
+      [MOORE_MARKET, BASIN_BRIDGE, ['Washermanpet', 'வண்ணாரப்பேட்டை'], ['Korukkupet', 'கொருக்குப்பேட்டை'], ...NORTH_SHARED, ['Kavaraipettai', 'கவரைப்பேட்டை'], ['Gummidipoondi', 'கும்மிடிப்பூண்டி']],
+      48000,
+      601,
+    ),
+    atGrade: true,
+  },
+
+  // West Line, Moore Market Complex → Thiruvallur: 42 km out through Perambur, Ambattur and Avadi
+  'chs-west': {
+    ...line(
+      'chs-west',
+      'West Line',
+      'மேற்கு வழித்தடம்',
+      { accent: '#e8512a', livery: EMU_VIOLET, soft: '#f6b9a5', ink: '#ffffff' },
+      [MOORE_MARKET, BASIN_BRIDGE, ['Vyasarpadi Jeeva', 'வியாசர்பாடி ஜீவா'], ...WEST_SHARED],
+      42000,
+      602,
+    ),
+    atGrade: true,
+  },
+
+  // South Line, Chennai Beach → Chengalpattu: 60 km through Egmore, Guindy and Tambaram
+  'chs-south': {
+    ...line(
+      'chs-south',
+      'South Line',
+      'தெற்கு வழித்தடம்',
+      { accent: '#3fae3a', livery: EMU_VIOLET, soft: '#b4e2b1', ink: '#ffffff' },
+      [
+        ['Chennai Beach', 'சென்னை கடற்கரை'],
+        ['Chennai Fort', 'சென்னை கோட்டை'],
+        ['Chennai Park', 'சென்னை பூங்கா'],
+        ['Chennai Egmore', 'சென்னை எழும்பூர்'],
+        ['Chetpet', 'சேத்துப்பட்டு'],
+        ['Nungambakkam', 'நுங்கம்பாக்கம்'],
+        ['Kodambakkam', 'கோடம்பாக்கம்'],
+        ['Mambalam', 'மாம்பலம்'],
+        ['Saidapet', 'சைதாப்பேட்டை'],
+        ['Guindy', 'கிண்டி'],
+        ['St. Thomas Mount', 'பரங்கிமலை'],
+        ['Pazhavanthangal', 'பழவந்தாங்கல்'],
+        ['Meenambakkam', 'மீனம்பாக்கம்'],
+        ['Tirusulam', 'திரிசூலம்'],
+        ['Pallavaram', 'பல்லாவரம்'],
+        ['Chromepet', 'குரோம்பேட்டை'],
+        ['Tambaram Sanatorium', 'தாம்பரம் சானடோரியம்'],
+        ['Tambaram', 'தாம்பரம்'],
+        ['Perungalathur', 'பெருங்களத்தூர்'],
+        ['Vandalur', 'வண்டலூர்'],
+        ['Urapakkam', 'ஊரப்பாக்கம்'],
+        ['Guduvancheri', 'கூடுவாஞ்சேரி'],
+        ['Potheri', 'பொத்தேரி'],
+        ['Kattankulathur', 'காட்டாங்குளத்தூர்'],
+        ['Maraimalai Nagar', 'மறைமலை நகர்'],
+        ['Singaperumal Koil', 'சிங்கப்பெருமாள் கோயில்'],
+        ['Paranur', 'பரனூர்'],
+        ['Chengalpattu', 'செங்கல்பட்டு'],
+      ],
+      60000,
+      603,
+    ),
+    atGrade: true,
+  },
+
+  // North-West Line, Ponneri → Thiruvallur: down the North Line to Korukkupet, across the chord
+  // past Vyasarpadi to Perambur, then out along the West Line, never touching Central
+  'chs-northwest': {
+    ...line(
+      'chs-northwest',
+      'North-West Line',
+      'வடமேற்கு வழித்தடம்',
+      { accent: '#8a4fc2', livery: EMU_VIOLET, soft: '#d4bcec', ink: '#ffffff' },
+      [...[...NORTH_SHARED].reverse(), ['Korukkupet', 'கொருக்குப்பேட்டை'], ['Vyasarpadi Jeeva', 'வியாசர்பாடி ஜீவா'], ...WEST_SHARED],
+      68000,
+      604,
+    ),
+    atGrade: true,
+  },
+
+  // MRTS, Chennai Beach → Velachery: 19 km, elevated beside the Buckingham Canal
+  'chs-mrts': line(
+    'chs-mrts',
+    'MRTS',
+    'பறக்கும் ரயில் வழித்தடம்',
+    { accent: '#f2a72b', livery: EMU_VIOLET, soft: '#fbd8a0', ink: '#2a1600' },
+    [
+      ['Chennai Beach', 'சென்னை கடற்கரை'],
+      ['Chennai Fort', 'சென்னை கோட்டை'],
+      ['Park Town', 'பூங்கா நகர்'],
+      ['Chintadripet', 'சிந்தாதிரிப்பேட்டை'],
+      ['Chepauk', 'சேப்பாக்கம்'],
+      ['Thiruvallikeni', 'திருவல்லிக்கேணி'],
+      ['Light House', 'கலங்கரை விளக்கம்'],
+      ['Mundakakanni Amman Koil', 'முண்டகக்கண்ணி அம்மன் கோயில்'],
+      ['Thirumayilai', 'திருமயிலை'],
+      ['Mandaveli', 'மந்தைவெளி'],
+      ['Greenways Road', 'கிரீன்வேஸ் சாலை'],
+      ['Kotturpuram', 'கோட்டூர்புரம்'],
+      ['Kasturba Nagar', 'கஸ்தூரிபா நகர்'],
+      ['Indira Nagar', 'இந்திரா நகர்'],
+      ['Thiruvanmiyur', 'திருவான்மியூர்'],
+      ['Taramani', 'தரமணி'],
+      ['Perungudi', 'பெருங்குடி'],
+      ['Velachery', 'வேளச்சேரி'],
+    ],
+    19300,
+    605,
+  ),
+}
+
+// EMU car sheds at Avadi (the western lines), Tambaram (the South Line) and Velachery (MRTS)
+const CHS_DEPOTS: Record<ChsLineId, Depot[]> = {
+  'chs-north': [],
+  'chs-west': [{ name: 'Avadi EMU Car Shed', local: 'ஆவடி மின்தொடர் பணிமனை', near: 'Avadi' }],
+  'chs-south': [{ name: 'Tambaram EMU Car Shed', local: 'தாம்பரம் மின்தொடர் பணிமனை', near: 'Tambaram' }],
+  'chs-northwest': [{ name: 'Avadi EMU Car Shed', local: 'ஆவடி மின்தொடர் பணிமனை', near: 'Avadi' }],
+  'chs-mrts': [{ name: 'Velachery Car Shed', local: 'வேளச்சேரி பணிமனை', near: 'Velachery' }],
+}
+
 const ALL_LINES: Line[] = [
   ...Object.values(BLR_LINES).map((l): Line => ({ ...l, city: 'blr', depots: BLR_DEPOTS[l.id as BlrLineId] })),
   ...Object.values(CHN_LINES).map((l): Line => ({ ...l, city: 'chn', depots: CHN_DEPOTS[l.id as ChnLineId] })),
+  ...Object.values(CHS_LINES).map((l): Line => ({ ...l, city: 'chs', depots: CHS_DEPOTS[l.id as ChsLineId] })),
 ]
+
+/**
+ * The same interchange under two networks' names: the suburban station on the left, the metro
+ * station it connects with on the right
+ */
+const SAME_STATION: [string, string][] = [
+  ['Moore Market Complex', 'Puratchi Thalaivar Dr. M.G.R. Central'],
+  ['Chennai Egmore', 'Egmore'],
+  ['Washermanpet', 'Washermenpet'],
+  ['Perambur', 'Perambur Metro'],
+  ['Chetpet', 'Chetpet Metro'],
+  ['Tirusulam', 'Chennai Airport'],
+  ['Park Town', 'Puratchi Thalaivar Dr. M.G.R. Central'],
+]
+/** Are these the same station (one name, or an interchange between networks)? */
+export function sameStation(a: string, b: string) {
+  return a === b || SAME_STATION.some(([p, q]) => (a === p && b === q) || (a === q && b === p))
+}
+/** Can you change between these two lines' trains: same city, even on different networks */
+const sameArea = (a: Line, b: Line) => CITIES[a.city].area === CITIES[b.city].area
 export const LINES = Object.fromEntries(ALL_LINES.map((l) => [l.id, l])) as Record<LineId, Line>
 /** The lines of one city, in map order */
 export const linesOf = (city: City) => Object.values(LINES).filter((l) => l.city === city)
@@ -883,7 +1077,7 @@ export function depotSites(l: Line = LINE): DepotSite[] {
 // and in the announcements ("Change here for GREEN LINE")
 for (const l of Object.values(LINES)) {
   for (const s of l.stations) {
-    const others = Object.values(LINES).filter((o) => o !== l && o.city === l.city && o.stations.some((t) => t.name === s.name))
+    const others = Object.values(LINES).filter((o) => o !== l && sameArea(o, l) && o.stations.some((t) => sameStation(t.name, s.name)))
     if (!others.length) continue
     const city = CITIES[l.city]
     s.note = `Change here for ${others.map((o) => o.name.toUpperCase()).join(' and ')}`
@@ -927,9 +1121,9 @@ export let CURVES: Curve[] = LINE.curves
 export function interchanges(i: number): { line: Line; station: number }[] {
   const name = STATIONS[i]?.name
   return Object.values(LINES)
-    .filter((l) => l.id !== LINE.id && l.city === LINE.city)
+    .filter((l) => l.id !== LINE.id && sameArea(l, LINE))
     .flatMap((l) => {
-      const j = l.stations.findIndex((s) => s.name === name)
+      const j = l.stations.findIndex((s) => sameStation(s.name, name))
       return j >= 0 ? [{ line: l, station: j }] : []
     })
 }

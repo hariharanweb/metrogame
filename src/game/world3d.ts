@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { distToStop, effectiveNotch, leverOf, type Game, type Person } from './engine'
 import { bend, installTrackBend, trackAngle } from './track'
 import { buildFigure, dress, HIP_Y, NOMINAL_HEIGHT, poseHoldRail, poseSit, poseUpright, randomLook, setOpacity, type Figure, type Look } from './people'
@@ -15,6 +16,11 @@ const EDGE_X = -1.65 // our platform edge
 const OTHER_X = 4.2 // second track centre
 /** Third rail: this far from a track's centre, on the side towards the other track */
 const THIRD_RAIL = 1.45
+/** Overhead line (CMRL's 25 kV AC): the contact wire's height over the rail, and the catenary's messenger wire above it */
+const WIRE_Y = 4.95
+const MESSENGER_Y = 6.05
+/** Chennai's trains take power from an overhead wire through a pantograph; Bengaluru's from a third rail */
+const overhead = () => CITY.train !== 'bmrcl'
 /** Third track at the terminus, on the far side of the island platform */
 const THIRD_X = OTHER_X + 1.65 + 6.3 + 1.65
 /** Where the third track leaves the terminus and where it has merged into the other track (m) */
@@ -23,7 +29,67 @@ const TURNOUT_TO = 200
 const DECK_L = -2.6
 const DECK_R = 6.8
 const DECK_CX = (DECK_L + DECK_R) / 2
-const GROUND_Y = -14 // deep enough for the Yellow Line to pass under the Pink at Jayadeva, with buses beneath
+/** The street, below the rail: deep enough for the Yellow Line to pass under the Pink at Jayadeva, with buses beneath */
+const VIADUCT_GROUND = -14
+/** The suburban lines run at ground level: rail top this far above the fields and streets beside the bed */
+const AT_GRADE_GROUND = -0.9
+let GROUND_Y = VIADUCT_GROUND
+/** Is the line being built at ground level (set with GROUND_Y when a world is made)? */
+let AT_GRADE = false
+/** At ground level, the railway's other pair of tracks (the main line), beyond our platform */
+const MAIN_X = [-13, -17.2]
+/** At ground level, the railway's boundary walls, either side */
+const WALL_L = -20.5
+const WALL_R = 15
+
+/** Ballast with concrete sleepers every 0.6 m and their rail clips: one 2.4 m length of track bed */
+function sleeperTex() {
+  const t = canvasTex(128, 256, (c) => {
+    const rnd = mulberry(7)
+    c.fillStyle = '#6f6a62'
+    c.fillRect(0, 0, 128, 256)
+    for (let i = 0; i < 1800; i++) {
+      const v = 70 + rnd() * 70
+      c.fillStyle = `rgb(${v + 8},${v + 4},${v})`
+      c.fillRect(rnd() * 128, rnd() * 256, 2 + rnd() * 3, 2 + rnd() * 3)
+    }
+    for (let k = 0; k < 4; k++) {
+      const y = k * 64 + 18
+      c.fillStyle = '#a7a39b'
+      c.fillRect(10, y, 108, 26)
+      c.fillStyle = 'rgba(0,0,0,0.18)'
+      c.fillRect(10, y + 22, 108, 4)
+      c.fillStyle = '#2a2b2d'
+      for (const u of [(1.4 - 0.75) / 2.8, (1.4 + 0.75) / 2.8]) {
+        c.fillRect(u * 128 - 9, y + 6, 5, 14)
+        c.fillRect(u * 128 + 4, y + 6, 5, 14)
+      }
+    }
+  })
+  t.wrapT = THREE.RepeatWrapping
+  return t
+}
+
+/** A house front for an n-storey building: whitewash (tinted per house) with shuttered windows on each floor */
+function houseTex(floors: number) {
+  return canvasTex(128, 64 * floors, (c) => {
+    c.fillStyle = '#ffffff'
+    c.fillRect(0, 0, 128, 64 * floors)
+    for (let f = 0; f < floors; f++) {
+      const y = f * 64
+      c.fillStyle = 'rgba(0,0,0,0.12)'
+      c.fillRect(0, y + 58, 128, 6) // floor slab line
+      for (const x of [16, 72]) {
+        c.fillStyle = '#3d5f74'
+        c.fillRect(x, y + 16, 34, 30)
+        c.fillStyle = '#2b2f33'
+        c.fillRect(x + 4, y + 20, 26, 22)
+        c.fillStyle = 'rgba(0,0,0,0.25)'
+        c.fillRect(x - 3, y + 12, 40, 4) // sunshade over the window
+      }
+    }
+  })
+}
 /** Colours a train is painted in: the line's own, swapped briefly to build the other line's trains */
 let paint: { livery: string; accent: string } = LINE
 
@@ -620,8 +686,14 @@ function carShape(nose: Nose) {
   const t = TOP
   const b = BOTTOM
   const r = 0.3
-  s.moveTo(nose === 'rear' ? 1.7 : r, t)
-  if (nose === 'front') {
+  s.moveTo(nose === 'rear' ? (CITY.train === 'emu' ? 0.45 : 1.7) : r, t)
+  const flat = CITY.train === 'emu'
+  if (nose === 'front' && flat) {
+    s.lineTo(L - 0.45, t)
+    s.quadraticCurveTo(L - 0.05, t - 0.02, L - 0.02, t - 0.4)
+    s.lineTo(L, b + 0.25)
+    s.quadraticCurveTo(L, b, L - 0.25, b)
+  } else if (nose === 'front') {
     s.lineTo(L - 1.7, t)
     s.quadraticCurveTo(L - 0.5, t - 0.15, L - 0.15, t - 1.9)
     s.quadraticCurveTo(L + 0.05, b + 0.9, L - 0.05, b + 0.3)
@@ -632,7 +704,12 @@ function carShape(nose: Nose) {
     s.lineTo(L, b + r)
     s.quadraticCurveTo(L, b, L - r, b)
   }
-  if (nose === 'rear') {
+  if (nose === 'rear' && flat) {
+    s.lineTo(0.25, b)
+    s.quadraticCurveTo(0, b, 0, b + 0.25)
+    s.lineTo(0.02, t - 0.4)
+    s.quadraticCurveTo(0.05, t - 0.02, 0.45, t)
+  } else if (nose === 'rear') {
     s.lineTo(0.6, b)
     s.quadraticCurveTo(0.2, b, 0.05, b + 0.3)
     s.quadraticCurveTo(-0.05, b + 0.9, 0.15, t - 1.9)
@@ -668,7 +745,8 @@ function shapeCabEnd(src: THREE.BufferGeometry, nose: Nose): THREE.BufferGeometr
     z0[i] = z
     const f = Math.max(0, Math.min(1, front ? (u - (CAR_LEN - NOSE_LEN)) / NOSE_LEN : (NOSE_LEN - u) / NOSE_LEN))
     const h = Math.max(-1, Math.min(1, (y - yMid) / yHalf))
-    pos.setZ(i, z * (1 - 0.2 * f * f - 0.14 * f * f * h * h))
+    const pinch = CITY.train === 'emu' ? 0.25 : 1 // the EMU's cab is nearly flat
+    pos.setZ(i, z * (1 - pinch * (0.2 * f * f + 0.14 * f * f * h * h)))
   }
 
   // classify the triangles of the "sides" group (everything but the two car-side faces)
@@ -869,7 +947,7 @@ function noseTexturesBmrcl(dest: string, num: string) {
 }
 
 /** The cab end for the city's trains (BMRCL or CMRL) */
-const noseTextures = (dest: string, num: string) => (CITY.train === 'cmrl' ? noseTexturesCmrl : noseTexturesBmrcl)(dest, num)
+const noseTextures = (dest: string, num: string) => (CITY.train !== 'bmrcl' ? noseTexturesCmrl : noseTexturesBmrcl)(dest, num)
 
 /**
  * The painted cab end, seen head-on, after CMRL's Alstom Metropolis trains: a glossy royal-blue
@@ -883,8 +961,83 @@ function noseTexturesCmrl(dest: string, num: string) {
   const S = 512
   const X = (f: number) => f * S
   const Y = (y: number) => ((TOP - y) / (TOP - BOTTOM)) * S
-  const ledRect = [X(0.25), Y(3.7), X(0.5), Y(3.48) - Y(3.7)] as const
-  const base = (c: CanvasRenderingContext2D) => {
+  const emu = CITY.train === 'emu'
+  const ledRect = emu ? ([X(0.27), Y(3.84), X(0.46), Y(3.6) - Y(3.84)] as const) : ([X(0.25), Y(3.7), X(0.5), Y(3.48) - Y(3.7)] as const)
+  /**
+   * The flat cab end of a Southern Railway EMU: white over a violet lower half with yellow lining,
+   * a route board over two square windscreens either side of a centre pillar, marker lamps low down
+   * in black housings, the coach number in white, and the dark buffer beam
+   */
+  const baseEmu = (c: CanvasRenderingContext2D) => {
+    const body = c.createLinearGradient(0, 0, S, 0)
+    body.addColorStop(0, '#d9d7d0')
+    body.addColorStop(0.5, '#f4f3ef')
+    body.addColorStop(1, '#d9d7d0')
+    c.fillStyle = body
+    c.fillRect(0, 0, S, S)
+    c.fillStyle = pal.livery
+    c.fillRect(0, Y(2.1), S, Y(1.18) - Y(2.1))
+    c.fillStyle = '#f2c230'
+    c.fillRect(0, Y(2.1), S, 6)
+    c.fillRect(0, Y(1.3), S, 5)
+    // route board frame
+    c.fillStyle = '#1a1c20'
+    c.fillRect(X(0.24), Y(3.88), X(0.52), Y(3.56) - Y(3.88))
+    // windscreens: black rubber frames, tinted glass, a grey centre pillar
+    for (const [a, b] of [
+      [0.07, 0.47],
+      [0.53, 0.93],
+    ]) {
+      c.fillStyle = '#111317'
+      c.beginPath()
+      c.roundRect(X(a), Y(3.48), X(b - a), Y(2.32) - Y(3.48), 10)
+      c.fill()
+      const g = c.createLinearGradient(0, Y(3.44), 0, Y(2.36))
+      g.addColorStop(0, '#46586b')
+      g.addColorStop(0.35, '#26313d')
+      g.addColorStop(1, '#151b22')
+      c.fillStyle = g
+      c.beginPath()
+      c.roundRect(X(a + 0.015), Y(3.44), X(b - a - 0.03), Y(2.36) - Y(3.44), 7)
+      c.fill()
+      c.fillStyle = 'rgba(255,255,255,0.09)'
+      c.beginPath()
+      c.moveTo(X(a + 0.04), Y(3.42))
+      c.lineTo(X(a + 0.14), Y(3.42))
+      c.lineTo(X(a + 0.06), Y(2.4))
+      c.lineTo(X(a + 0.03), Y(2.6))
+      c.fill()
+      c.strokeStyle = '#050608'
+      c.lineWidth = 5
+      c.beginPath()
+      c.moveTo(X(a + 0.08), Y(2.42))
+      c.lineTo(X(b - 0.1), Y(2.5))
+      c.stroke()
+    }
+    // marker lamp housings, low at each corner
+    c.fillStyle = '#121418'
+    for (const f of [0.18, 0.82]) {
+      c.beginPath()
+      c.roundRect(X(f) - 46, Y(1.82), 92, Y(1.56) - Y(1.82), 8)
+      c.fill()
+    }
+    // grab handles and the coach number
+    c.fillStyle = '#c9ccd0'
+    for (const f of [0.03, 0.97]) c.fillRect(X(f) - 3, Y(3.2), 6, Y(2.2) - Y(3.2))
+    c.fillStyle = '#ffffff'
+    c.font = '800 26px system-ui, sans-serif'
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    c.fillText(num, X(0.5), Y(1.72))
+    c.textAlign = 'left'
+    c.textBaseline = 'alphabetic'
+    // buffer beam and the centre coupler's recess
+    c.fillStyle = '#2b2e33'
+    c.fillRect(0, Y(1.18), S, S)
+    c.fillStyle = '#17191c'
+    c.fillRect(X(0.4), Y(1.12), X(0.2), 40)
+  }
+  const base = emu ? baseEmu : (c: CanvasRenderingContext2D) => {
     // glossy blue all over, lighter down the middle where the nose bulges towards you
     const body = c.createLinearGradient(0, 0, S, 0)
     body.addColorStop(0, shade(pal.livery, -0.28))
@@ -1195,7 +1348,7 @@ function drawCarSideBmrcl(c: CanvasRenderingContext2D, nose: Nose, doorT: number
 
 /** One side of a car, painted for the city's trains */
 function drawCarSide(c: CanvasRenderingContext2D, nose: Nose, doorT: number, seed: number, num: string, mirror: boolean) {
-  ;(CITY.train === 'cmrl' ? drawCarSideCmrl : drawCarSideBmrcl)(c, nose, doorT, seed, num, mirror)
+  ;(CITY.train !== 'bmrcl' ? drawCarSideCmrl : drawCarSideBmrcl)(c, nose, doorT, seed, num, mirror)
 }
 
 /**
@@ -1209,11 +1362,12 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
   const L = CAR_LEN
   const rnd = mulberry(seed)
 
-  // champagne stainless body, as on CMRL's Alstom cars
+  // champagne stainless body, as on CMRL's Alstom cars; white on the suburban EMUs
+  const emu = CITY.train === 'emu'
   const body = c.createLinearGradient(0, Q(TOP), 0, Q(BOTTOM))
-  body.addColorStop(0, '#e0d9c7')
-  body.addColorStop(0.5, '#cbc3ae')
-  body.addColorStop(1, '#aea692')
+  body.addColorStop(0, emu ? '#f4f3ef' : '#e0d9c7')
+  body.addColorStop(0.5, emu ? '#e3e1db' : '#cbc3ae')
+  body.addColorStop(1, emu ? '#c6c3bb' : '#aea692')
   c.fillStyle = body
   c.fillRect(0, 0, W, c.canvas.height)
   c.fillStyle = 'rgba(255,255,255,0.05)'
@@ -1241,6 +1395,16 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
     c.roundRect(P(a + 0.08), Q(3.4), (b - a - 0.16) * TS, 1.25 * TS, 0.08 * TS)
     c.fill()
   }
+  // the EMUs' windows are open, with horizontal steel bars across them
+  const bars = () => {
+    if (!emu) return
+    for (const [a, b] of panes) {
+      if (b - a < 0.6) continue
+      c.fillStyle = '#9aa0a6'
+      for (let y = 2.3; y < 3.38; y += 0.13) c.fillRect(P(a + 0.08), Q(y), (b - a - 0.16) * TS, 0.035 * TS)
+      for (let u = a + 1.1; u < b - 0.3; u += 1.1) c.fillRect(P(u), Q(3.4), 0.05 * TS, 1.25 * TS) // frames between panes
+    }
+  }
   c.fillStyle = 'rgba(14,12,18,0.6)'
   for (let j = 0; j < 12; j++) {
     const hx = P(1.5 + rnd() * (L - 3))
@@ -1263,10 +1427,17 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
       c.fill()
     }
 
-  // livery: the blue cant rail along the roof edge, and a slim blue stripe at the waist
+  bars()
+  // livery: the blue cant rail along the roof edge, and a slim blue stripe at the waist; on the EMUs
+  // a broad violet band below the windows and a thin one over them
+  const band = emu ? 0.62 : 0.13
   c.fillStyle = paint.livery
   c.fillRect(0, Q(TOP), W, (TOP - 3.66) * TS)
-  c.fillRect(0, Q(2.0), W, 0.13 * TS)
+  c.fillRect(0, Q(2.0), W, band * TS)
+  if (emu) {
+    c.fillStyle = '#f2c230'
+    c.fillRect(0, Q(2.0 - band), W, 0.05 * TS) // yellow lining under the band
+  }
 
   // sliding doors: champagne leaves, tall dark windows, black edge seals, the stripe running across
   const o = 0.68 * doorT
@@ -1280,7 +1451,7 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
       c.fillStyle = leaf
       c.fillRect(P(l), Q(3.55), 0.7 * TS, 2.55 * TS)
       c.fillStyle = paint.livery
-      c.fillRect(P(l), Q(2.0), 0.7 * TS, 0.13 * TS)
+      c.fillRect(P(l), Q(2.0), 0.7 * TS, band * TS)
       // tall narrow window with rounded corners
       const wx = P(l + 0.16)
       const wy = Q(3.35)
@@ -1304,6 +1475,18 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
   // cab end: the blue of the nose wraps back along the side, raked forward at the top, with the
   // driver's side window in black
   const cab = (end: number, s: 1 | -1) => {
+    if (emu) {
+      // flat-fronted EMU: white cab side with the driver's sliding window and the cab door
+      const x0 = Math.min(P(end - s * 1.9), P(end))
+      c.fillStyle = '#eceae4'
+      c.fillRect(x0, Q(TOP - 0.3), 1.9 * TS, (TOP - 0.3 - 2.0) * TS)
+      c.fillStyle = '#15181c'
+      c.fillRect(Math.min(P(end - s * 1.5), P(end - s * 0.45)), Q(3.4), 1.05 * TS, 1.0 * TS)
+      c.strokeStyle = '#8b9096'
+      c.lineWidth = 3
+      c.strokeRect(Math.min(P(end - s * 1.75), P(end - s * 0.2)), Q(3.55), 1.55 * TS, 2.5 * TS)
+      return
+    }
     c.fillStyle = paint.livery
     c.beginPath()
     c.moveTo(P(end - s * 2.45), Q(TOP))
@@ -1470,7 +1653,7 @@ export class World3D {
 
   // shared materials/geometries
   private M = {
-    shell: new THREE.MeshStandardMaterial({ color: CITY.train === 'cmrl' ? '#cdc6b4' : '#c8cbd0', metalness: 0.45, roughness: 0.35 }), // stainless: champagne on CMRL's cars
+    shell: new THREE.MeshStandardMaterial({ color: CITY.train === 'emu' ? '#e8e6e0' : CITY.train === 'cmrl' ? '#cdc6b4' : '#c8cbd0', metalness: 0.45, roughness: 0.35 }), // stainless: champagne on CMRL's cars
     dark: new THREE.MeshStandardMaterial({ color: '#2f3237', roughness: 0.8 }),
     wheel: new THREE.MeshStandardMaterial({ color: '#1b1d20', metalness: 0.6, roughness: 0.5 }),
     glass: new THREE.MeshStandardMaterial({ color: '#0f151c', metalness: 0.7, roughness: 0.08 }),
@@ -1480,6 +1663,8 @@ export class World3D {
     rail: new THREE.MeshStandardMaterial({ color: '#8d9095', metalness: 0.8, roughness: 0.35 }),
     plinth: new THREE.MeshStandardMaterial({ color: '#8a857c', roughness: 1 }),
     platform: new THREE.MeshStandardMaterial({ map: graniteTex(), roughness: 0.18, metalness: 0.15 }),
+    // a suburban platform: plain worn concrete
+    platformG: new THREE.MeshStandardMaterial({ color: '#a8a296', roughness: 0.95 }),
     yellow: new THREE.MeshStandardMaterial({ color: '#f2c230', roughness: 0.6 }),
     // brown-painted steel trusses and a solid sheet roof, as at the Pink Line stations
     steel: new THREE.MeshStandardMaterial({ color: '#7d5e45', metalness: 0.35, roughness: 0.6 }),
@@ -1497,6 +1682,11 @@ export class World3D {
     skin: new THREE.MeshStandardMaterial({ color: '#8d5a3b', roughness: 0.8 }),
     // the third rail's cover, along the inside of each track
     thirdRail: new THREE.MeshStandardMaterial({ color: '#e4df3e', roughness: 0.55 }),
+    // CMRL's overhead line: copper wires, blue-painted steel masts, the pantograph's grey frame
+    wire: new THREE.MeshStandardMaterial({ color: '#5a4a3c', metalness: 0.7, roughness: 0.4 }),
+    mast: new THREE.MeshStandardMaterial({ color: '#2f63c2', metalness: 0.3, roughness: 0.55 }),
+    panto: new THREE.MeshStandardMaterial({ color: '#7b8088', metalness: 0.6, roughness: 0.4 }),
+    insulator: new THREE.MeshStandardMaterial({ color: '#8a4a3a', roughness: 0.5 }),
     lime: new THREE.MeshStandardMaterial({ color: '#d4ee3c', roughness: 0.7 }),
     // underground stations
     concreteWall: new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.95 }),
@@ -1532,6 +1722,8 @@ export class World3D {
     this.limitFn = limitAt
     installTrackBend()
     paint = LINE
+    AT_GRADE = !!LINE.atGrade
+    GROUND_Y = AT_GRADE ? AT_GRADE_GROUND : VIADUCT_GROUND
     // the Pink and Yellow Lines meet at Jayadeva Hospital: the other line crosses just past our platform
     const meet = STATIONS.find((s) => s.name === 'Jayadeva Hospital')
     const otherLine = Object.values(LINES).find((l) => l.id !== LINE.id && l.stations.some((s) => s.name === 'Jayadeva Hospital'))
@@ -1586,7 +1778,7 @@ export class World3D {
     this.other.group.position.x = OTHER_X
     this.setLamps(this.other, true)
     this.buildCrossTrain()
-    this.buildTraffic()
+    if (!AT_GRADE) this.buildTraffic()
   }
 
   resize(W: number, H: number, dpr: number) {
@@ -1684,6 +1876,7 @@ export class World3D {
     ground.rotation.x = -Math.PI / 2
     ground.position.set(0, GROUND_Y, LINE_MIDZ)
     this.add(ground, false, true)
+    if (AT_GRADE) return // no road along a railway at ground level: it runs through the fields and backyards
 
     // road under the viaduct: 34 m wide, median under the pillars
     const roadTex = canvasTex(512, 512, (c) => {
@@ -1856,17 +2049,53 @@ export class World3D {
 
   private buildViaduct() {
     const M = this.M
-    this.box(DECK_R - DECK_L, 2.2, LINE_LEN, M.concrete, DECK_CX, -1.1, LINE_MIDZ, true, true)
-    this.box(DECK_R - DECK_L - 1, 0.4, LINE_LEN, M.concreteDark, DECK_CX, -2.4, LINE_MIDZ, false, true)
+    if (AT_GRADE) {
+      // a ballasted bed on a low bank, the shoulders sloping off into the ground
+      const ballast = new THREE.MeshStandardMaterial({ color: '#7d776e', roughness: 1 })
+      const h = -GROUND_Y + 0.4
+      this.box(DECK_R - DECK_L, h, LINE_LEN, ballast, DECK_CX, GROUND_Y - 0.4 + h / 2 - 0.08, LINE_MIDZ, false, true)
+      for (const side of [-1, 1]) {
+        const sh = this.box(2.2, 0.25, LINE_LEN, ballast, side < 0 ? DECK_L - 0.9 : DECK_R + 0.9, GROUND_Y + 0.25, LINE_MIDZ, false, true)
+        sh.rotation.z = side * -0.3
+      }
+    } else {
+      this.box(DECK_R - DECK_L, 2.2, LINE_LEN, M.concrete, DECK_CX, -1.1, LINE_MIDZ, true, true)
+      this.box(DECK_R - DECK_L - 1, 0.4, LINE_LEN, M.concreteDark, DECK_CX, -2.4, LINE_MIDZ, false, true)
+    }
+    const sleepers = AT_GRADE ? new THREE.MeshStandardMaterial({ map: sleeperTex(), roughness: 1 }) : null
+    if (sleepers) (sleepers.map as THREE.Texture).repeat.set(1, LINE_LEN / 2.4)
+    const sleeperBed = (tx: number) => {
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(2.8, LINE_LEN, 1, Math.round(LINE_LEN / 5)), sleepers!)
+      pl.rotation.x = -Math.PI / 2
+      pl.position.set(tx, 0.1, LINE_MIDZ)
+      this.add(pl, false, true)
+    }
+    if (AT_GRADE) {
+      // the main line alongside: its own bank, two more tracks and their wires
+      const ballast = new THREE.MeshStandardMaterial({ color: '#7d776e', roughness: 1 })
+      const h = -GROUND_Y + 0.4
+      const x0 = MAIN_X[1] - 2.4
+      const x1 = MAIN_X[0] + 2.4
+      this.box(x1 - x0, h, LINE_LEN, ballast, (x0 + x1) / 2, GROUND_Y - 0.4 + h / 2 - 0.08, LINE_MIDZ, false, true)
+      for (const tx of MAIN_X) {
+        sleeperBed(tx)
+        for (const s of [-0.75, 0.75]) this.box(0.08, 0.16, LINE_LEN, M.rail, tx + s, 0.18, LINE_MIDZ, false, false)
+      }
+      this.buildCatenary(MAIN_X, (MAIN_X[0] + MAIN_X[1]) / 2)
+    }
     for (const tx of [0, OTHER_X]) {
-      this.box(2.6, 0.2, LINE_LEN, M.plinth, tx, 0.0, LINE_MIDZ, false, true)
+      if (AT_GRADE) sleeperBed(tx)
+      else this.box(2.6, 0.2, LINE_LEN, M.plinth, tx, 0.0, LINE_MIDZ, false, true)
       for (const s of [-0.75, 0.75]) this.box(0.08, 0.16, LINE_LEN, M.rail, tx + s, 0.18, LINE_MIDZ, false, false)
+      if (overhead()) continue
       // third rail (750 V DC) on the inside of each track, away from the platforms, under its yellow cover
       const rx = tx === 0 ? THIRD_RAIL : OTHER_X - THIRD_RAIL
       this.box(0.09, 0.1, LINE_LEN, M.rail, rx, 0.3, LINE_MIDZ, false, false)
       this.box(0.17, 0.07, LINE_LEN, M.thirdRail, rx, 0.4, LINE_MIDZ, false, false)
       this.box(0.03, 0.12, LINE_LEN, M.thirdRail, rx + (tx === 0 ? -0.07 : 0.07), 0.33, LINE_MIDZ, false, false)
     }
+    if (overhead()) this.buildCatenary([0, OTHER_X], OTHER_X / 2)
+    if (AT_GRADE) return // no parapets or pillars on the ground
     this.box(0.25, 1.0, LINE_LEN, M.concrete, DECK_L + 0.12, 0.5, LINE_MIDZ, true, true)
     if (STATIONS.some((s) => (s.platforms ?? 2) >= 3)) {
       // right parapet stops where the terminus widens and the turnout crosses it
@@ -1893,7 +2122,74 @@ export class World3D {
     this.add(caps, true, true)
   }
 
+  /**
+   * CMRL's overhead line over both tracks. In the open: a contact wire hung on droppers from a
+   * messenger wire, carried every 45 m by a blue mast between the tracks with a cross-arm over both.
+   * Underground: a rigid conductor bar hung from the tunnel roof.
+   */
+  private buildCatenary(tracks: number[], mastX: number) {
+    const M = this.M
+    for (const tx of tracks) this.box(0.04, 0.04, LINE_LEN, M.wire, tx, WIRE_Y, LINE_MIDZ, false, false)
+    const m = new THREE.Matrix4()
+    const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, at: [number, number, number][], cast = false) => {
+      if (!at.length) return
+      const im = new THREE.InstancedMesh(geo, mat, at.length)
+      at.forEach(([x, y, z], i) => im.setMatrixAt(i, m.makeTranslation(x, y, z)))
+      this.add(im, cast, false)
+    }
+
+    // underground: the conductor bar and its hangers
+    const hangers: [number, number, number][] = []
+    for (const t of this.tun) {
+      const a = Math.max(t.from, LINE_START)
+      const b = Math.min(t.to, LINE_END)
+      if (b <= a) continue
+      for (const tx of tracks) {
+        this.box(0.14, 0.1, b - a, M.dark, tx, WIRE_Y + 0.07, -(a + b) / 2, false, false)
+        for (let s = a + 5; s < b; s += 10) hangers.push([tx, (WIRE_Y + TUN_TOP) / 2, -s])
+      }
+    }
+    instanced(new THREE.BoxGeometry(0.06, TUN_TOP - WIRE_Y, 0.06), M.dark, hangers)
+
+    // in the open: the stretches between the tunnels
+    const open: [number, number][] = []
+    let from = LINE_START
+    for (const t of [...this.tun].sort((p, q) => p.from - q.from)) {
+      if (t.from > from) open.push([from, Math.min(t.from, LINE_END)])
+      from = Math.max(from, t.to)
+    }
+    if (from < LINE_END) open.push([from, LINE_END])
+    const droppers: [number, number, number][] = []
+    const masts: [number, number, number][] = []
+    const arms: [number, number, number][] = []
+    const steady: [number, number, number][] = []
+    const insulators: [number, number, number][] = []
+    const MAST_H = 6.8
+    for (const [a, b] of open) {
+      if (b - a < 1) continue
+      for (const tx of tracks) {
+        this.box(0.03, 0.03, b - a, M.wire, tx, MESSENGER_Y, -(a + b) / 2, false, false)
+        for (let s = a + 4.5; s < b; s += 9) droppers.push([tx, (WIRE_Y + MESSENGER_Y) / 2, -s])
+      }
+      for (let s = Math.ceil(a / 45) * 45; s < b - 5; s += 45) {
+        if (s < a + 5 || this.inCrossing(s, 14)) continue
+        masts.push([mastX, MAST_H / 2, -s])
+        arms.push([(tracks[0] + tracks[1]) / 2, MAST_H - 0.3, -s])
+        for (const tx of tracks) {
+          steady.push([(tx + mastX) / 2, WIRE_Y + 0.2, -s])
+          insulators.push([tx, (MESSENGER_Y + MAST_H - 0.3) / 2, -s])
+        }
+      }
+    }
+    instanced(new THREE.BoxGeometry(0.015, MESSENGER_Y - WIRE_Y, 0.015), M.wire, droppers)
+    instanced(new THREE.BoxGeometry(0.4, MAST_H, 0.4), M.mast, masts, true)
+    instanced(new THREE.BoxGeometry(Math.abs(tracks[1] - tracks[0]) + 1.2, 0.22, 0.22), M.mast, arms, true)
+    instanced(new THREE.BoxGeometry(Math.abs(tracks[1] - tracks[0]) / 2 - 0.1, 0.05, 0.05), M.mast, steady)
+    instanced(new THREE.CylinderGeometry(0.07, 0.07, MAST_H - 0.3 - MESSENGER_Y, 8), M.insulator, insulators)
+  }
+
   private buildCity() {
+    if (AT_GRADE) return this.buildTown()
     const rnd = mulberry(42)
     const winTex = canvasTex(128, 256, (c) => {
       c.fillStyle = '#ffffff'
@@ -1953,6 +2249,213 @@ export class World3D {
     })
     this.add(trunks, true, false)
     this.add(crowns, true, false)
+  }
+
+  /**
+   * Beside a suburban railway: the boundary walls, then low houses painted every colour, flat roofs
+   * with black water tanks, coconut palms in the gaps and scrub along the bank.
+   */
+  private buildTown() {
+    const rnd = mulberry(77)
+    const m = new THREE.Matrix4()
+    const q = new THREE.Quaternion()
+    const col = new THREE.Color()
+    const v = new THREE.Vector3()
+    const one = new THREE.Vector3(1, 1, 1)
+    const S0 = LINE_START - 300
+    const S1 = LINE_END + 300
+
+    // scrub and weeds between the banks and the walls
+    const scrub = new THREE.MeshStandardMaterial({ color: '#7d8a4a', roughness: 1 })
+    this.box(WALL_R - (DECK_R + 2), 0.05, LINE_LEN + 600, scrub, (WALL_R + DECK_R + 2) / 2, GROUND_Y + 0.03, LINE_MIDZ)
+    this.box(MAIN_X[1] - 3.6 - WALL_L, 0.05, LINE_LEN + 600, scrub, (MAIN_X[1] - 3.6 + WALL_L) / 2, GROUND_Y + 0.03, LINE_MIDZ)
+    this.box(DECK_L - 2 - (MAIN_X[0] + 2.4), 0.05, LINE_LEN + 600, scrub, (DECK_L - 2 + MAIN_X[0] + 2.4) / 2, GROUND_Y + 0.03, LINE_MIDZ)
+    // boundary walls: whitewashed, stained, with a coping (broken where a depot or station is)
+    const wallMat = new THREE.MeshStandardMaterial({ color: '#cfc7b6', roughness: 1 })
+    const coping = new THREE.MeshStandardMaterial({ color: '#8f8a80', roughness: 1 })
+    for (const wx of [WALL_L, WALL_R]) {
+      let a = S0
+      const gaps = STATIONS.map((st) => [st.x + PLATFORM_FROM - 30, st.x + PLATFORM_TO + 30])
+      if (wx > 0) for (const d of this.depots) gaps.push([Math.min(d.ramp, d.from) - 160, Math.max(d.ramp, d.to) + 20])
+      gaps.sort((g1, g2) => g1[0] - g2[0])
+      for (const [p, q2] of [...gaps, [S1, S1]]) {
+        const b = Math.min(p, S1)
+        if (b - a > 5) {
+          this.box(0.3, 2.2, b - a, wallMat, wx, GROUND_Y + 1.1, -(a + b) / 2, false, true)
+          this.box(0.42, 0.12, b - a, coping, wx, GROUND_Y + 2.26, -(a + b) / 2, false, false)
+        }
+        a = Math.max(a, q2)
+      }
+    }
+
+    // houses, in rows behind the walls: n storeys of 3.1 m, in one instanced mesh per height
+    const colours = ['#e9a3a0', '#f2d27a', '#9fc7e0', '#b6d99c', '#f3f1e8', '#eab98a', '#c7a6d9', '#8fd0c4', '#f0c3d8', '#dcd6c4']
+    const byFloors: THREE.Matrix4[][] = [[], [], [], [], []]
+    const tints: string[][] = [[], [], [], [], []]
+    const tanks: THREE.Matrix4[] = []
+    for (const side of [-1, 1]) {
+      for (const row of [0, 1, 2]) {
+        let x = S0
+        while (x < S1) {
+          const w = 6 + rnd() * 8
+          const d = 7 + rnd() * 8
+          const mid = x + w / 2
+          if (!(side > 0 && this.inDepot(mid, 20 + w / 2))) {
+            const floors = Math.min(5, 1 + Math.floor(rnd() * (row === 0 ? 2.5 : 3.6) + row * 0.6))
+            const h = floors * 3.1
+            const near = side < 0 ? -WALL_L + 3 : WALL_R + 3
+            const off = near + row * 17 + d / 2 + rnd() * 3
+            const hx = side * off
+            byFloors[floors - 1].push(new THREE.Matrix4().compose(v.set(hx, GROUND_Y, -mid), q.identity(), new THREE.Vector3(d, h, w * 0.94)))
+            tints[floors - 1].push(colours[Math.floor(rnd() * colours.length)])
+            if (rnd() < 0.65)
+              tanks.push(new THREE.Matrix4().compose(v.set(hx + (rnd() - 0.5) * d * 0.5, GROUND_Y + h, -mid + (rnd() - 0.5) * w * 0.5), q.identity(), one.clone().multiplyScalar(0.8 + rnd() * 0.5)))
+          }
+          x += w + 0.4 + rnd() * 3
+        }
+      }
+    }
+    const boxGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
+    const roofMat = new THREE.MeshStandardMaterial({ color: '#c9c3b8', roughness: 1 }) // terrace: plain, tinted like the walls
+    byFloors.forEach((list, i) => {
+      if (!list.length) return
+      const walls = new THREE.MeshStandardMaterial({ map: houseTex(i + 1), roughness: 0.95 })
+      const mesh = new THREE.InstancedMesh(boxGeo, [walls, walls, roofMat, roofMat, walls, walls], list.length)
+      list.forEach((mx, k) => {
+        mesh.setMatrixAt(k, mx)
+        mesh.setColorAt(k, col.set(tints[i][k]))
+      })
+      this.add(mesh, false, true)
+    })
+    const tankMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.6, 0.6, 1.3, 12).translate(0, 0.65, 0), new THREE.MeshStandardMaterial({ color: '#1d1e20', roughness: 0.6 }), tanks.length)
+    tanks.forEach((mx, k) => tankMesh.setMatrixAt(k, mx))
+    this.add(tankMesh, false, false)
+
+    // coconut palms: a slender leaning trunk and a crown of drooping fronds
+    const frondGeo = mergeGeometries(
+      Array.from({ length: 9 }, (_, i) => {
+        const g = new THREE.BoxGeometry(0.5, 0.04, 2.6).translate(0, 0, 1.3)
+        g.rotateX(0.35 + (i % 2) * 0.25) // droop
+        g.rotateY((i / 9) * Math.PI * 2)
+        return g
+      }),
+    )
+    const palms: { x: number; s: number; h: number; lean: number; dir: number }[] = []
+    for (const [lo, hi] of [
+      [WALL_L - 4, WALL_L - 0.8],
+      [WALL_R + 0.8, WALL_R + 4],
+      [WALL_L + 0.8, MAIN_X[1] - 3.8],
+      [DECK_R + 2.5, WALL_R - 1],
+    ]) {
+      let x = S0
+      while (x < S1) {
+        x += 12 + rnd() * 40
+        if (this.nearStation(x, 15) || this.inDepot(x, 20)) continue
+        const n = 1 + Math.floor(rnd() * 3)
+        for (let k = 0; k < n; k++) palms.push({ x: lo + rnd() * (hi - lo), s: x + k * (2 + rnd() * 3), h: 7 + rnd() * 6, lean: 0.04 + rnd() * 0.14, dir: rnd() * Math.PI * 2 })
+      }
+    }
+    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.2, 1, 7).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: '#7a6a55', roughness: 1 }), palms.length)
+    const crowns = new THREE.InstancedMesh(frondGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, side: THREE.DoubleSide }), palms.length)
+    const greens = ['#4f7f2f', '#5b8a35', '#6a9440', '#456f2a']
+    const e = new THREE.Euler()
+    palms.forEach((p, i) => {
+      e.set(Math.cos(p.dir) * p.lean, 0, Math.sin(p.dir) * p.lean)
+      q.setFromEuler(e)
+      trunks.setMatrixAt(i, m.compose(v.set(p.x, GROUND_Y, -p.s), q, new THREE.Vector3(1, p.h, 1)))
+      const top = new THREE.Vector3(0, p.h, 0).applyQuaternion(q)
+      crowns.setMatrixAt(i, m.compose(v.set(p.x + top.x, GROUND_Y + top.y, -p.s + top.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.dir, 0)), one))
+      crowns.setColorAt(i, col.set(greens[i % greens.length]))
+    })
+    this.add(trunks, true, false)
+    this.add(crowns, true, false)
+  }
+
+  /**
+   * A suburban station's platform furniture: a long sheet roof on painted columns over the middle
+   * of each platform, tube lights under it, yellow Indian Railways name boards at both ends and a
+   * steel footbridge over all the tracks
+   */
+  private buildCanopy(sx: number, name: string, local: string, oedge: number) {
+    const M = this.M
+    const colMat = new THREE.MeshStandardMaterial({ color: '#2f5d4a', roughness: 0.7 })
+    const sheet = new THREE.MeshStandardMaterial({ color: '#8b9095', metalness: 0.4, roughness: 0.6, side: THREE.DoubleSide })
+    const fascia = new THREE.MeshStandardMaterial({ color: '#e7dcc0', roughness: 0.9 })
+    const a = sx - 115
+    const b = sx - 15
+    const len = b - a
+    const zc = -(a + b) / 2
+    for (const [xc, out] of [
+      [EDGE_X - 3.15, -1],
+      [oedge + 3.15, 1],
+    ] as const) {
+      for (let u = a + 3; u < b; u += 9) {
+        this.box(0.28, 4.0, 0.28, colMat, xc, 1.1 + 2.0, -u, true, false)
+        this.box(5.8, 0.22, 0.2, colMat, xc, 5.05, -u, true, false)
+      }
+      const roof = this.box(7.2, 0.06, len, sheet, xc, 5.35, zc, true, false)
+      roof.rotation.z = out * 0.1 // sloping down towards the back of the platform
+      this.box(0.08, 0.35, len, fascia, xc - out * 3.55, 5.55 - 0.1 * 3.55 * -1, zc, false, false)
+      for (let u = a + 7; u < b; u += 9) this.box(0.12, 0.06, 1.2, M.lamp, xc - out * 1.6, 5.0, -u, false, false)
+    }
+    // name boards: yellow, black lettering, Tamil over English, on two legs at each end of each platform
+    const tex = canvasTex(512, 160, (c) => {
+      c.fillStyle = '#1b1b1b'
+      c.fillRect(0, 0, 512, 160)
+      c.fillStyle = '#f5c518'
+      c.fillRect(6, 6, 500, 148)
+      c.fillStyle = '#141414'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.font = `700 46px ${CITY.font}`
+      c.fillText(local, 256, 50, 480)
+      c.font = '800 48px Arial, sans-serif'
+      c.fillText(name.toUpperCase(), 256, 114, 480)
+    })
+    const boardMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7, side: THREE.DoubleSide })
+    for (const [x, back] of [
+      [EDGE_X - 5.2, -1],
+      [oedge + 5.2, 1],
+    ] as const)
+      for (const u of [sx - 132, sx + 2]) {
+        const bd = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.3), boardMat)
+        bd.rotation.y = back < 0 ? Math.PI / 2 : -Math.PI / 2
+        bd.position.set(x, 3.4, -u)
+        this.root.add(bd)
+        for (const dz of [-1.7, 1.7]) this.box(0.08, 2.9, 0.08, M.dark, x, 1.1 + 1.45, -u + dz, false, false)
+      }
+
+    // footbridge over all the tracks, with stairs down onto each platform
+    const steel = new THREE.MeshStandardMaterial({ color: '#4d6f8a', roughness: 0.6, metalness: 0.3 })
+    const fz = -(sx - 122)
+    const fx0 = MAIN_X[1] - 3
+    const fx1 = oedge + 6
+    const deckY = 7.6
+    this.box(fx1 - fx0, 0.3, 3, M.concreteDark, (fx0 + fx1) / 2, deckY, fz, true, false)
+    for (const dz of [-1.45, 1.45]) {
+      this.box(fx1 - fx0, 1.3, 0.08, steel, (fx0 + fx1) / 2, deckY + 0.8, fz + dz, false, false)
+      this.box(fx1 - fx0, 0.15, 0.15, steel, (fx0 + fx1) / 2, deckY + 2.6, fz + dz, false, false)
+    }
+    this.box(fx1 - fx0, 0.08, 3.2, sheet, (fx0 + fx1) / 2, deckY + 2.75, fz, false, false)
+    for (const x of [fx0 + 0.3, EDGE_X - 6.5, oedge + 5.7, fx1 - 0.3]) this.box(0.4, deckY + 2.6 - 1.1, 0.4, steel, x, 1.1 + (deckY + 1.5) / 2 - 0.4, fz, true, false)
+    // stairs: a sloping flight from the bridge down along each platform's back edge
+    const run = 11
+    for (const x of [EDGE_X - 5.5, oedge + 4.7]) {
+      const g = new THREE.Group()
+      const rise = deckY - 1.1
+      const L = Math.hypot(run, rise)
+      const flight = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.25, L), M.concreteDark)
+      g.add(flight)
+      for (const dx of [-0.9, 0.9]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.0, L), steel)
+        rail.position.set(dx, 0.55, 0)
+        g.add(rail)
+      }
+      g.rotation.x = Math.atan2(rise, run)
+      g.position.set(x, 1.1 + rise / 2, fz - run / 2 - 1.5)
+      g.traverse((o) => (o.castShadow = true))
+      this.root.add(g)
+    }
   }
 
   /** Is line position x within pad metres of a depot (its yard or its ramp)? */
@@ -2026,6 +2529,17 @@ export class World3D {
       [0.08, 0.16, M.rail, -0.75, 0.18],
       [0.08, 0.16, M.rail, 0.75, 0.18],
     ]
+    // CMRL: a plain contact wire over the yard tracks and the ramp, on blue poles beside them
+    const ohl = overhead()
+    if (ohl) {
+      TRACK.push([0.04, 0.04, M.wire, 0, WIRE_Y + 0.2])
+      DECK.push([0.04, 0.04, M.wire, 0, WIRE_Y])
+    }
+    const pole = (x: number, y: number, s: number, wireX: number) => {
+      const h = WIRE_Y + 0.7
+      blk(0.25, h, 0.25, M.mast, x, y + h / 2, s)
+      blk(Math.abs(wireX - x) + 0.2, 0.1, 0.1, M.mast, (x + wireX) / 2, y + WIRE_Y + 0.45, s, false)
+    }
     /** Sleepers under every stretch of yard track, gathered into one instanced mesh at the end */
     const sleepers: { x: number; s: number; yaw: number }[] = []
     const sleepAlong = (x0: number, s0: number, x1: number, s1: number) => {
@@ -2048,7 +2562,13 @@ export class World3D {
         blk(1.8, h, 1.8, M.concrete, x, GROUND_Y + h / 2, d.ramp + dir * u)
         blk(6, 1, 2.2, M.concreteDark, x, GROUND_Y + h + 0.5, d.ramp + dir * u, false)
       }
+      if (ohl) pole(x + 2.3, Y * t, d.ramp + dir * u, x)
     }
+    if (ohl)
+      for (let u = 20; u < 140; u += 40) {
+        const x = OTHER_X + ((rampX - OTHER_X) * (140 - u)) / 140
+        pole(x + 2.3, 0, d.ramp - dir * u, x)
+      }
 
     // ---- the yard: slab, boundary wall with a coping, an internal road and lawns ----
     const X0 = 36
@@ -2093,7 +2613,10 @@ export class World3D {
       const hi = Math.max(branchS(x), shed ? shedA : tFar)
       if (hi > lo) {
         for (const [w, h, m, ox, oy] of TRACK) blk(w, h, hi - lo, m, x + ox, Y + oy, (lo + hi) / 2, false)
-        blk(0.17, 0.07, hi - lo, M.thirdRail, x + 1.45, Y + 0.4, (lo + hi) / 2, false)
+        if (!ohl) blk(0.17, 0.07, hi - lo, M.thirdRail, x + 1.45, Y + 0.4, (lo + hi) / 2, false)
+        else {
+          for (let s = lo + 12; s < hi - 4; s += 40) pole(x + 3.5, Y, s, x)
+        }
         sleepAlong(x, lo, x, hi)
       }
       if (shed) {
@@ -2416,7 +2939,7 @@ export class World3D {
     const island = platforms >= 3 // the right platform is an island, with a third track beyond it
 
     // platforms (ours on the left, the other track's on the right); beige granite below the street
-    const floor = underground ? M.platformU : M.platform
+    const floor = underground ? M.platformU : AT_GRADE ? M.platformG : M.platform
     this.box(6.3, 3.3, len, floor, EDGE_X - 3.15, -0.55, zc, true, true)
     this.box(6.3, 3.3, len, floor, OEDGE + 3.15, -0.55, zc, true, true)
     this.buildEdge(sx, EDGE_X, 1, underground)
@@ -2433,6 +2956,7 @@ export class World3D {
     const rw = rx1 - rx0
     const rcx = (rx0 + rx1) / 2
     if (underground) this.buildHall(sx, name, local)
+    else if (AT_GRADE) this.buildCanopy(sx, name, local, OEDGE)
     else {
       const roof = new THREE.Mesh(new THREE.CylinderGeometry(rw * 1.6, rw * 1.6, len + 8, 48, 1, true, -0.31, 0.62), M.roof)
       roof.rotation.x = -Math.PI / 2
@@ -2462,14 +2986,14 @@ export class World3D {
       const pn = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.95), new THREE.MeshStandardMaterial({ map: platformTex(num), side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: platformTex(num), emissiveIntensity: 0.2 }))
       pn.position.set(px, 4.9, -(sx - 8))
       this.root.add(pn)
-      this.box(0.05, 2.6, 0.05, M.post, px, 6.6, -(sx - 8), false, false)
+      if (!AT_GRADE) this.box(0.05, 2.6, 0.05, M.post, px, 6.6, -(sx - 8), false, false)
     }
 
-    if (!underground) this.buildStreetLevel(name, local, z0, z1, rw, rcx)
+    if (!underground && !AT_GRADE) this.buildStreetLevel(name, local, z0, z1, rw, rcx)
 
     // name boards hanging over our platform (two-sided); underground the names are on the walls
     const tex = bilingualTex(local, name)
-    if (!underground) {
+    if (!underground && !AT_GRADE) {
     const bw = Math.max(5, Math.min(11, name.length * 0.3 + 2))
     for (const off of [-25, -65]) {
       const g = new THREE.Group()
@@ -2544,6 +3068,7 @@ export class World3D {
     doors.forEach((d, i) => marks.setMatrixAt(i, m.makeTranslation(edge + back * 0.95, 1.112, -d)))
     this.add(marks, false, true)
     // stickers on the third rail cover, facing the platform
+    if (overhead()) return
     if (!this.dangerMat) this.dangerMat = new THREE.MeshStandardMaterial({ map: dangerTex(), roughness: 0.6 })
     const rx = side > 0 ? THIRD_RAIL - 0.087 : OTHER_X - THIRD_RAIL + 0.087
     const n = Math.floor(len / 8)
@@ -2993,6 +3518,14 @@ export class World3D {
     this.box(5.2, 2.2, len, M.concrete, THIRD_X, -1.1, zc, true, true)
     this.box(2.6, 0.2, len, M.plinth, THIRD_X, 0.0, zc, false, true)
     for (const r of [-0.75, 0.75]) this.box(0.08, 0.16, len, M.rail, THIRD_X + r, 0.18, zc, false, false)
+    if (overhead()) {
+      this.box(0.04, 0.04, len, M.wire, THIRD_X, WIRE_Y, zc, false, false)
+      // masts on the outside of the third track, arms reaching in over it
+      for (let s = back + 20; s < end - 5; s += 45) {
+        this.box(0.35, 6.8, 0.35, M.mast, THIRD_X + 2.3, 3.4, -s, true, false)
+        this.box(2.5, 0.2, 0.2, M.mast, THIRD_X + 1.15, WIRE_Y + 0.45, -s, true, false)
+      }
+    }
     // parapets only beyond the station; buffer stop at the far end
     const outLen = sx + PLATFORM_FROM - 20 - back
     for (const px of [THIRD_X - 2.48, THIRD_X + 2.48]) this.box(0.25, 1.0, outLen, M.concrete, px, 0.5, -(back + outLen / 2), true, true)
@@ -3024,6 +3557,7 @@ export class World3D {
     piece(5.2, 2.2, M.concrete, 0, -1.1, true)
     piece(2.6, 0.2, M.plinth, 0, 0.0, false)
     for (const r of [-0.75, 0.75]) piece(0.08, 0.16, M.rail, r, 0.18, false)
+    if (overhead()) piece(0.04, 0.04, M.wire, 0, WIRE_Y, false)
     diag.position.set((THIRD_X + OTHER_X) / 2, 0, -(sx + (TURNOUT_FROM + TURNOUT_TO) / 2))
     diag.rotation.y = Math.atan2(-dx, ds)
     this.root.add(diag)
@@ -3156,16 +3690,41 @@ export class World3D {
           }
         }
       }
-      const ac = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.38, 1.9), M.shell)
-      ac.position.set(CAR_LEN / 2, TOP + 0.3, 0)
-      ac.castShadow = true
-      car.add(ac)
+      if (CITY.train === 'emu') {
+        // non-AC EMU: a row of roof ventilators instead of an air-conditioning pod, and a headlight
+        // in a dome on the cab roof
+        for (let u = 2.5; u < CAR_LEN - 2; u += 2.4) {
+          const v = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.22, 10), M.shell)
+          v.position.set(u, TOP + 0.08, 0)
+          car.add(v)
+        }
+        if (nose !== 'none') {
+          const front = nose === 'front'
+          const dome = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.dark)
+          dome.position.set(front ? CAR_LEN - 0.35 : 0.35, TOP + 0.06, 0)
+          car.add(dome)
+          const hl = new THREE.Mesh(new THREE.CircleGeometry(0.15, 16), front ? frontLamp : rearLamp)
+          hl.rotation.y = front ? Math.PI / 2 : -Math.PI / 2
+          hl.position.set(front ? CAR_LEN - 0.08 : 0.08, TOP + 0.17, 0)
+          car.add(hl)
+        }
+      } else {
+        const ac = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.38, 1.9), M.shell)
+        ac.position.set(CAR_LEN / 2, TOP + 0.3, 0)
+        ac.castShadow = true
+        car.add(ac)
+      }
+      // CMRL: a single-arm pantograph on each of the two middle cars, at their outer ends, up against the wire
+      if (overhead() && CARS > 2) {
+        if (k === 1) car.add(this.buildPantograph(CAR_LEN * 0.78, -1))
+        if (k === CARS - 2) car.add(this.buildPantograph(CAR_LEN * 0.22, 1))
+      }
 
       // cab ends: coupler and lamps (mask, windscreen and LED are painted on the nose)
       if (nose !== 'none') {
         const front = nose === 'front'
         // coupler housing under the nose: yellow on BMRCL's trains, dark on CMRL's
-        const coupler = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.36, 0.5), CITY.train === 'cmrl' ? M.dark : M.yellow)
+        const coupler = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.36, 0.5), CITY.train !== 'bmrcl' ? M.dark : M.yellow)
         coupler.position.set(front ? CAR_LEN + 0.15 : -0.15, 0.72, 0)
         car.add(coupler)
         const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.36), M.dark)
@@ -3175,11 +3734,12 @@ export class World3D {
         const lampMatHere = front ? frontLamp : rearLamp
         // lamps at the lower corners: slim clusters on BMRCL's trains, a row of round lamps in
         // each black cluster on CMRL's
-        const cmrl = CITY.train === 'cmrl'
-        for (const side of cmrl ? [-0.78, 0.78] : [-0.84, 0.84]) {
-          const l = new THREE.Mesh(cmrl ? new THREE.PlaneGeometry(0.5, 0.1) : new THREE.PlaneGeometry(0.38, 0.11), lampMatHere)
+        const cmrl = CITY.train !== 'bmrcl'
+        const emu = CITY.train === 'emu'
+        for (const side of emu ? [-0.9, 0.9] : cmrl ? [-0.78, 0.78] : [-0.84, 0.84]) {
+          const l = new THREE.Mesh(emu ? new THREE.CircleGeometry(0.08, 12) : cmrl ? new THREE.PlaneGeometry(0.5, 0.1) : new THREE.PlaneGeometry(0.38, 0.11), lampMatHere)
           l.rotation.y = front ? Math.PI / 2 : -Math.PI / 2
-          l.position.set(front ? CAR_LEN + 0.09 : -0.09, cmrl ? 1.6 : 1.45, side)
+          l.position.set(front ? CAR_LEN + (emu ? 0.135 : 0.09) : emu ? -0.135 : -0.09, emu ? 1.69 : cmrl ? 1.6 : 1.45, side)
           car.add(l)
         }
       }
@@ -3195,6 +3755,50 @@ export class World3D {
     }
     this.root.add(group)
     return { num, group, cars, frontLamp, rearLamp, doorT: 0, setDest: noseTex.setDest }
+  }
+
+  /** A single-arm pantograph on a car's roof at x (car's own axes: x along, z across), its knee pointing way f */
+  private buildPantograph(x: number, f: 1 | -1) {
+    const M = this.M
+    const g = new THREE.Group()
+    const part = (w: number, h: number, d: number, mat: THREE.Material, px: number, py: number, pz = 0) => {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)
+      o.position.set(px, py, pz)
+      o.castShadow = true
+      g.add(o)
+      return o
+    }
+    /** A rod in the x-y plane from (ax, ay) to (bx, by) */
+    const rod = (ax: number, ay: number, bx: number, by: number, t: number, pz = 0) => {
+      const o = part(Math.hypot(bx - ax, by - ay), t, t, M.panto, (ax + bx) / 2, (ay + by) / 2, pz)
+      o.rotation.z = Math.atan2(by - ay, bx - ax)
+    }
+    // base frame on four insulators
+    for (const ix of [-0.75, 0.75])
+      for (const iz of [-0.5, 0.5]) {
+        const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.22, 10), M.insulator)
+        ins.position.set(x + ix, TOP + 0.11, iz)
+        g.add(ins)
+      }
+    part(1.8, 0.08, 1.2, M.panto, x, TOP + 0.26)
+    // lower arm out to the knee, upper arm back over the base to the head
+    const hingeX = x - f * 0.7
+    const hingeY = TOP + 0.32
+    const kneeX = x + f * 0.85
+    const kneeY = (hingeY + WIRE_Y) / 2 + 0.02
+    const headY = WIRE_Y - 0.12
+    rod(hingeX, hingeY, kneeX, kneeY, 0.1)
+    rod(hingeX + f * 0.1, hingeY, kneeX, kneeY - 0.05, 0.04, 0.12) // the drive rod alongside
+    for (const z of [-0.18, 0.18]) rod(kneeX, kneeY, x, headY, 0.05, z)
+    part(0.2, 0.2, 0.25, M.dark, hingeX, hingeY) // the raising cylinder's housing
+    // head: a frame across the car, two carbon strips on top touching the wire, and down-turned horns
+    part(0.36, 0.05, 1.5, M.panto, x, WIRE_Y - 0.09)
+    for (const sx of [-0.12, 0.12]) part(0.05, 0.04, 1.35, M.dark, x + sx, WIRE_Y - 0.04)
+    for (const sz of [-1, 1]) {
+      const horn = part(0.05, 0.05, 0.32, M.panto, x, WIRE_Y - 0.15, sz * 0.86)
+      horn.rotation.x = sz * 0.6
+    }
+    return g
   }
 
   private setLamps(t: TrainModel, forward: boolean, headOn = true) {

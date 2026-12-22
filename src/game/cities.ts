@@ -2,13 +2,15 @@
 // Chennai Metro, apart from the lines themselves: the language on the boards and in the
 // announcements, the operator's name, and the trains it runs.
 
-export type City = 'blr' | 'chn'
+export type City = 'blr' | 'chn' | 'chs'
 /** The city's own language, shown above the English (BCP 47 code, also used to pick a voice) */
 export type LocalLang = 'kn' | 'ta'
 
 export interface CityInfo {
   id: City
   name: string
+  /** The city it serves: networks in the same city share interchanges (Chennai Metro and the suburban lines) */
+  area: string
   /** What the operator calls itself to passengers */
   brand: string
   lang: LocalLang
@@ -19,8 +21,11 @@ export interface CityInfo {
   font: string
   /** Coaches per train */
   cars: number
-  /** Which operator's trains: BMRCL's silver BEML sets with line-coloured bands, or CMRL's blue-nosed Alstom sets */
-  train: 'bmrcl' | 'cmrl'
+  /**
+   * Which trains: BMRCL's silver BEML sets with line-coloured bands, CMRL's blue-nosed Alstom sets,
+   * or Southern Railway's suburban EMUs (white with violet bands)
+   */
+  train: 'bmrcl' | 'cmrl' | 'emu'
   /** Words on the signs and screens, in the local language */
   text: {
     platform: string
@@ -53,10 +58,11 @@ export interface CityInfo {
   }
 }
 
-export const CITIES: Record<City, CityInfo> = {
+const CITY_LIST: Omit<Record<City, CityInfo>, 'chs'> = {
   blr: {
     id: 'blr',
     name: 'Bengaluru',
+    area: 'Bengaluru',
     brand: 'Namma Metro',
     lang: 'kn',
     langName: 'ಕನ್ನಡ',
@@ -93,6 +99,7 @@ export const CITIES: Record<City, CityInfo> = {
   chn: {
     id: 'chn',
     name: 'Chennai',
+    area: 'Chennai',
     brand: 'Chennai Metro',
     lang: 'ta',
     langName: 'தமிழ்',
@@ -127,3 +134,16 @@ export const CITIES: Record<City, CityInfo> = {
     },
   },
 }
+
+/** Chennai's suburban railway: Tamil like the metro, but Southern Railway's EMUs and their own welcome */
+const CHS: CityInfo = {
+  ...CITY_LIST.chn,
+  id: 'chs',
+  name: 'Chennai Suburban',
+  brand: 'Chennai Suburban',
+  cars: 6,
+  train: 'emu',
+  text: { ...CITY_LIST.chn.text, welcome: 'சென்னை புறநகர் ரயில் உங்களை வரவேற்கிறது' },
+}
+
+export const CITIES: Record<City, CityInfo> = { ...CITY_LIST, chs: CHS }
