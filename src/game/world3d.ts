@@ -2,15 +2,15 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { distToStop, effectiveNotch, leverOf, type Game, type Person } from './engine'
 import { bend, installTrackBend, trackAngle } from './track'
+import { bakeEnvironment, FrameRenderer, HAZE, SUN_COLOR, SUN_DIR, SUN_INTENSITY, SKY_LIGHT, type Quality } from './light'
+import { BmrclFactory, BOTTOM, TOP, WIDTH, type BmrclCar, type Nose } from './bmrcl'
+import { Traffic } from './traffic'
 import { buildFigure, dress, HIP_Y, NOMINAL_HEIGHT, poseHoldRail, poseSit, poseUpright, randomLook, setOpacity, type Figure, type Look } from './people'
 import { CITY, CARS, CAR_GAP, CAR_LEN, DOOR_OFFSETS, depotSites, doorPositions, LIMIT_ZONES, LINE_MAX, PLATFORM_FROM, PLATFORM_TO, STATIONS, LINE, LINES, terminusOf, tunnels, type DepotSite, type Dir, type Line } from './data'
 
 // World axes: x = sideways (platforms on the left, x < 0), y = up (rail top = 0), z = -distance along the line.
 // Everything is modelled straight; ./track bends it onto the curving line when drawn.
 
-const BOTTOM = 0.95
-const TOP = 3.9
-const WIDTH = 2.8
 const BEVEL = 0.12
 const EDGE_X = -1.65 // our platform edge
 const OTHER_X = 4.2 // second track centre
@@ -141,7 +141,7 @@ const TU0 = -0.5
 const TU1 = CAR_LEN + 0.5
 const TY0 = 0.5
 const TY1 = 4.5
-const TS = 48
+const TS = 72
 
 export type CamMode = 'chase' | 'cab' | 'side' | 'saloon'
 export const CAM_LABELS: Record<CamMode, string> = { chase: 'Chase camera', cab: 'First person (driver)', side: 'Side camera', saloon: 'Inside the coach' }
@@ -155,7 +155,9 @@ const CROSS_PLAT = PLATFORM_TO - PLATFORM_FROM + 10
 const saloonCar = () => Math.floor((CARS - 1) / 2)
 const saloonEye = () => new THREE.Vector3(0.35, 2.75, saloonCar() * (CAR_LEN + CAR_GAP) + 8)
 
-type Nose = 'front' | 'rear' | 'none'
+/** The shadow map covers this far either side of the train (m) */
+const SHADOW_R = 70
+const HEMI = 0.22
 
 /** Look left/right up to just past 160°, so you can glance back along the train */
 const clampYaw = (y: number) => Math.max(-2.8, Math.min(2.8, y))
@@ -815,162 +817,13 @@ function shapeCabEnd(src: THREE.BufferGeometry, nose: Nose): THREE.BufferGeometr
 }
 
 /**
- * The painted cab end, seen head-on: silver nose, black mask with the raked windscreen,
- * orange LED destination display, the pink livery sweeping down under the mask,
- * lamp housings and a dark skirt. Returns the colour map and an emissive map (LED glow).
- */
-function noseTexturesBmrcl(dest: string, num: string) {
-  let text = dest
-  const pal = paint
-  const S = 512
-  const X = (f: number) => f * S
-  const Y = (y: number) => ((TOP - y) / (TOP - BOTTOM)) * S
-  const ledRect = [X(0.27), Y(3.74), X(0.46), Y(3.5) - Y(3.74)] as const
-  const base = (c: CanvasRenderingContext2D) => {
-    const body = c.createLinearGradient(0, 0, S, 0)
-    body.addColorStop(0, '#a9adb3')
-    body.addColorStop(0.5, '#d6d9dd')
-    body.addColorStop(1, '#a9adb3')
-    c.fillStyle = body
-    c.fillRect(0, 0, S, S)
-
-    // pink livery band: comes in from both sides at waist height and dips under the mask
-    c.strokeStyle = pal.livery
-    c.lineWidth = (0.3 / (TOP - BOTTOM)) * S
-    c.beginPath()
-    c.moveTo(X(-0.02), Y(1.87))
-    c.bezierCurveTo(X(0.2), Y(1.85), X(0.3), Y(1.32), X(0.5), Y(1.3))
-    c.bezierCurveTo(X(0.7), Y(1.32), X(0.8), Y(1.85), X(1.02), Y(1.87))
-    c.stroke()
-
-    // the black mask: wide at the roof, tapering to a rounded chin
-    c.fillStyle = '#121216'
-    c.beginPath()
-    c.moveTo(X(0.04), Y(3.95))
-    c.lineTo(X(0.96), Y(3.95))
-    c.bezierCurveTo(X(0.97), Y(3.0), X(0.92), Y(2.2), X(0.76), Y(1.78))
-    c.bezierCurveTo(X(0.64), Y(1.5), X(0.36), Y(1.5), X(0.24), Y(1.78))
-    c.bezierCurveTo(X(0.08), Y(2.2), X(0.03), Y(3.0), X(0.04), Y(3.95))
-    c.fill()
-
-    // windscreen: one sweeping pane with sky reflections
-    const g = c.createLinearGradient(0, Y(3.42), 0, Y(2.15))
-    g.addColorStop(0, '#5c6f84')
-    g.addColorStop(0.35, '#2b3644')
-    g.addColorStop(1, '#161c24')
-    c.fillStyle = g
-    c.beginPath()
-    c.moveTo(X(0.1), Y(3.42))
-    c.lineTo(X(0.9), Y(3.42))
-    c.bezierCurveTo(X(0.9), Y(2.8), X(0.84), Y(2.3), X(0.74), Y(2.15))
-    c.lineTo(X(0.26), Y(2.15))
-    c.bezierCurveTo(X(0.16), Y(2.3), X(0.1), Y(2.8), X(0.1), Y(3.42))
-    c.fill()
-    c.fillStyle = 'rgba(255,255,255,0.12)'
-    c.beginPath()
-    c.moveTo(X(0.18), Y(3.4))
-    c.lineTo(X(0.34), Y(3.4))
-    c.lineTo(X(0.22), Y(2.2))
-    c.lineTo(X(0.14), Y(2.6))
-    c.fill()
-    // wipers parked along the bottom of the glass
-    c.strokeStyle = '#08080a'
-    c.lineWidth = 5
-    for (const [x0, x1] of [
-      [0.3, 0.52],
-      [0.56, 0.78],
-    ]) {
-      c.beginPath()
-      c.moveTo(X(x0), Y(2.22))
-      c.lineTo(X(x1), Y(2.3))
-      c.stroke()
-    }
-
-    // LED destination display above the windscreen
-    c.fillStyle = '#050505'
-    c.fillRect(...ledRect)
-
-    // small pink metro emblem on the mask, below the glass
-    c.strokeStyle = pal.accent
-    c.lineWidth = 5
-    c.beginPath()
-    c.ellipse(X(0.64), Y(1.95), 14, 8, 0.6, 0, Math.PI * 2)
-    c.ellipse(X(0.64), Y(1.95), 14, 8, -0.6, 0, Math.PI * 2)
-    c.stroke()
-
-    // the train's number, in white on the mask left of the emblem
-    c.fillStyle = '#f2f4f6'
-    c.font = '800 20px system-ui, sans-serif'
-    c.textAlign = 'center'
-    c.textBaseline = 'middle'
-    c.fillText(num, X(0.42), Y(1.95))
-    c.textAlign = 'left'
-    c.textBaseline = 'alphabetic'
-
-    // lamp housings at the lower corners (the lamps themselves are separate, lit meshes)
-    c.fillStyle = '#1d1f23'
-    for (const f of [0.2, 0.8]) {
-      c.beginPath()
-      c.roundRect(X(f) - 44, Y(1.56), 88, Y(1.34) - Y(1.56), 10)
-      c.fill()
-    }
-
-    // skirt / anticlimber
-    c.fillStyle = '#2a2c30'
-    c.fillRect(0, Y(1.12), S, S)
-    c.fillStyle = '#3a3d42'
-    for (let x = 30; x < S; x += 40) c.fillRect(x, Y(1.1), 20, 10)
-  }
-  const map = canvasTex(S, S, base)
-  const ledText = (c: CanvasRenderingContext2D) => {
-    c.save()
-    c.beginPath()
-    c.rect(...ledRect)
-    c.clip()
-    c.fillStyle = '#ff9a1f'
-    c.font = `700 22px ${CITY.font}`
-    c.textAlign = 'center'
-    c.textBaseline = 'middle'
-    c.fillText(text, ledRect[0] + ledRect[2] / 2, ledRect[1] + ledRect[3] / 2 + 1, ledRect[2] - 8)
-    // dot-matrix look
-    c.fillStyle = 'rgba(0,0,0,0.45)'
-    for (let x = ledRect[0]; x < ledRect[0] + ledRect[2]; x += 3) c.fillRect(x, ledRect[1], 1, ledRect[3])
-    c.restore()
-  }
-  ledText((map.image as HTMLCanvasElement).getContext('2d')!)
-  map.needsUpdate = true
-  const glow = canvasTex(S, S, (c) => {
-    c.fillStyle = '#000'
-    c.fillRect(0, 0, S, S)
-    ledText(c)
-  })
-  /** Change what the LED destination display shows */
-  const setDest = (t: string) => {
-    text = t
-    const mc = (map.image as HTMLCanvasElement).getContext('2d')!
-    base(mc)
-    ledText(mc)
-    map.needsUpdate = true
-    const gc = (glow.image as HTMLCanvasElement).getContext('2d')!
-    gc.fillStyle = '#000'
-    gc.fillRect(0, 0, S, S)
-    ledText(gc)
-    glow.needsUpdate = true
-  }
-  return { map, glow, setDest }
-}
-
-/** The cab end for the city's trains (BMRCL or CMRL) */
-const noseTextures = (dest: string, num: string) => (CITY.train !== 'bmrcl' ? noseTexturesCmrl : noseTexturesBmrcl)(dest, num)
-
-/**
  * The painted cab end, seen head-on, after CMRL's Alstom Metropolis trains: a glossy royal-blue
  * nose, one big black windscreen with the orange LED destination display behind its top edge,
  * the CMRL emblem between two black lamp clusters, and a dark grey skirt and anticlimber.
  * Mumbai's trains share the shape, with the nose in the line's colour and an "M" for the emblem.
  * Returns the colour map and an emissive map (LED glow).
  */
-function noseTexturesCmrl(dest: string, num: string) {
+function noseTextures(dest: string, num: string) {
   let text = dest
   const pal = paint
   const S = 512
@@ -1257,132 +1110,11 @@ function splitSides(src: THREE.BufferGeometry): THREE.BufferGeometry {
   return out
 }
 
-/**
- * Paints one side of a car: livery, windows, doors, cab glass and the train number.
- * The left side's texture is seen from behind, so its number is painted mirrored to read right.
- */
-function drawCarSideBmrcl(c: CanvasRenderingContext2D, nose: Nose, doorT: number, seed: number, num: string, mirror: boolean) {
-  const P = (u: number) => (u - TU0) * TS
-  const Q = (y: number) => (TY1 - y) * TS
-  const W = c.canvas.width
-  const L = CAR_LEN
-  const rnd = mulberry(seed)
-
-  // brushed stainless body
-  const body = c.createLinearGradient(0, Q(TOP), 0, Q(BOTTOM))
-  body.addColorStop(0, '#d9dce0')
-  body.addColorStop(0.5, '#c4c8cd')
-  body.addColorStop(1, '#aeb2b8')
-  c.fillStyle = body
-  c.fillRect(0, 0, W, c.canvas.height)
-  c.fillStyle = 'rgba(255,255,255,0.05)'
-  for (let y = 0; y < c.canvas.height; y += 3) c.fillRect(0, y, W, 1)
-
-  // continuous tinted window band (dark, faintly purple) with passengers inside
-  const glass = c.createLinearGradient(0, Q(3.45), 0, Q(2.0))
-  glass.addColorStop(0, '#2a2330')
-  glass.addColorStop(1, '#433a4c')
-  c.fillStyle = glass
-  c.fillRect(P(0.25), Q(3.45), (L - 0.5) * TS, 1.45 * TS)
-  c.fillStyle = 'rgba(14,12,18,0.65)'
-  for (let j = 0; j < 12; j++) {
-    const hx = P(1.5 + rnd() * (L - 3))
-    const hy = Q(2.0 + 0.35 + rnd() * 0.3)
-    c.beginPath()
-    c.arc(hx, hy - 0.3 * TS, 0.17 * TS, 0, Math.PI * 2)
-    c.fill()
-    c.fillRect(hx - 0.26 * TS, hy - 0.12 * TS, 0.52 * TS, Q(2.0) - hy + 0.12 * TS)
-  }
-  // reflections of the sky and station roof
-  c.fillStyle = 'rgba(255,255,255,0.09)'
-  for (let u = 0; u < L; u += 3.2) {
-    c.beginPath()
-    c.moveTo(P(u), Q(2.0))
-    c.lineTo(P(u + 1.0), Q(3.45))
-    c.lineTo(P(u + 1.7), Q(3.45))
-    c.lineTo(P(u + 0.7), Q(2.0))
-    c.fill()
-  }
-  // black window pillars
-  c.fillStyle = '#16151a'
-  for (const o of [5.9, 11.1, 16.1]) c.fillRect(P(o - 0.1), Q(3.45), 0.2 * TS, 1.45 * TS)
-
-  // livery: salmon-pink cant-rail band above the windows and a broad band low on the body
-  c.fillStyle = paint.livery
-  c.fillRect(0, Q(3.78), W, 0.2 * TS)
-  c.fillRect(0, Q(1.72), W, 0.3 * TS)
-
-  // sliding doors: stainless leaves, tall dark windows, black edge seals
-  const o = 0.68 * doorT
-  for (const d of DOOR_OFFSETS) {
-    c.fillStyle = '#121216'
-    c.fillRect(P(d - 0.72), Q(3.5), 1.44 * TS, 2.5 * TS) // the opening (dark when open)
-    for (const l of [d - 0.7 - o, d + o]) {
-      const leaf = c.createLinearGradient(0, Q(3.5), 0, Q(1.0))
-      leaf.addColorStop(0, '#d3d6da')
-      leaf.addColorStop(1, '#b0b4ba')
-      c.fillStyle = leaf
-      c.fillRect(P(l), Q(3.5), 0.7 * TS, 2.5 * TS)
-      c.fillStyle = paint.livery
-      c.fillRect(P(l), Q(1.72), 0.7 * TS, 0.3 * TS)
-      // window with rounded corners
-      const wx = P(l + 0.13)
-      const wy = Q(3.3)
-      const ww = 0.44 * TS
-      const wh = 1.25 * TS
-      c.fillStyle = '#2b2531'
-      c.beginPath()
-      c.roundRect(wx, wy, ww, wh, 0.1 * TS)
-      c.fill()
-      c.strokeStyle = '#0d0d10'
-      c.lineWidth = 2
-      c.stroke()
-      c.fillStyle = '#0d0d10'
-      c.fillRect(l < d ? P(l + 0.64) : P(l), Q(3.5), 0.06 * TS, 2.5 * TS) // rubber seal on the meeting edge
-    }
-    c.strokeStyle = '#0d0d10'
-    c.lineWidth = 3
-    c.strokeRect(P(d - 0.72), Q(3.5), 1.44 * TS, 2.5 * TS)
-  }
-
-  // cab side window
-  const cab = (end: number, s: 1 | -1) => {
-    c.fillStyle = '#1c242e'
-    c.beginPath()
-    c.moveTo(P(end - s * 2.7), Q(TOP - 0.4))
-    c.lineTo(P(end - s * 1.45), Q(TOP - 0.35))
-    c.quadraticCurveTo(P(end - s * 0.55), Q(TOP - 0.7), P(end - s * 0.25), Q(TOP - 1.9))
-    c.lineTo(P(end - s * 2.7), Q(TOP - 1.9))
-    c.closePath()
-    c.fill()
-    c.strokeStyle = paint.accent
-    c.lineWidth = 0.14 * TS
-    c.stroke()
-  }
-  if (nose === 'front') cab(L, 1)
-  if (nose === 'rear') cab(0, -1)
-
-  // train number on the body under the windows, in the two gaps between doors
-  c.fillStyle = '#2a2d33'
-  c.font = `800 ${Math.round(0.22 * TS)}px system-ui, sans-serif`
-  c.textAlign = 'center'
-  c.textBaseline = 'middle'
-  for (const u of [5.9, 16.1]) {
-    c.save()
-    c.translate(P(u), Q(1.86))
-    if (mirror) c.scale(-1, 1)
-    c.fillText(num, 0, 0)
-    c.restore()
-  }
-  c.textAlign = 'left'
-  c.textBaseline = 'alphabetic'
-}
-
 /** One side of a car, painted for the city's trains */
 function drawCarSide(c: CanvasRenderingContext2D, nose: Nose, doorT: number, seed: number, num: string, mirror: boolean) {
   const was = paint
   if (CITY.train === 'mono') paint = monoLivery(Math.floor(seed / 10)) // seed: the train's × 10 + the car
-  ;(CITY.train !== 'bmrcl' ? drawCarSideCmrl : drawCarSideBmrcl)(c, nose, doorT, seed, num, mirror)
+  drawCarSideCmrl(c, nose, doorT, seed, num, mirror)
   paint = was
 }
 
@@ -1453,18 +1185,6 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
     c.fill()
     c.fillRect(hx - 0.26 * TS, hy - 0.12 * TS, 0.52 * TS, Q(2.15) - hy + 0.12 * TS)
   }
-  // reflections of the sky and station roof
-  c.fillStyle = 'rgba(255,255,255,0.08)'
-  for (const [a, b] of panes)
-    for (let u = a + 0.3; u + 1.7 < b; u += 3.2) {
-      c.beginPath()
-      c.moveTo(P(u), Q(2.15))
-      c.lineTo(P(u + 1.0), Q(3.4))
-      c.lineTo(P(u + 1.7), Q(3.4))
-      c.lineTo(P(u + 0.7), Q(2.15))
-      c.fill()
-    }
-
   bars()
   // livery: the blue cant rail along the roof edge, and a slim blue stripe at the waist; on the EMUs
   // a broad violet band below the windows and a thin one over them
@@ -1570,6 +1290,24 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
   c.textBaseline = 'alphabetic'
 }
 
+/** How shiny each part of a painted car side is, read off the paintwork: dark glass is smooth, the body brushed steel or paint */
+function glossCanvas(src: HTMLCanvasElement) {
+  const cv = document.createElement('canvas')
+  cv.width = src.width
+  cv.height = src.height
+  const c = cv.getContext('2d')!
+  const img = src.getContext('2d')!.getImageData(0, 0, src.width, src.height)
+  const d = img.data
+  const steel = CITY.train === 'cmrl' || CITY.train === 'mumbai'
+  for (let i = 0; i < d.length; i += 4) {
+    const glass = Math.max(d[i], d[i + 1], d[i + 2]) < 96
+    d[i + 1] = glass ? 14 : steel ? 105 : 80 // roughness
+    d[i + 2] = glass ? 90 : steel ? 175 : 0 // metalness
+  }
+  c.putImageData(img, 0, 0)
+  return cv
+}
+
 interface Car {
   canvas: HTMLCanvasElement
   tex: THREE.CanvasTexture
@@ -1583,6 +1321,8 @@ interface TrainModel {
   num: string
   group: THREE.Group
   cars: Car[]
+  /** Bengaluru's trains are modelled instead of painted: their cars, for the doors and the inside view */
+  modelled: BmrclCar[]
   frontLamp: THREE.MeshStandardMaterial
   rearLamp: THREE.MeshStandardMaterial
   doorT: number
@@ -1612,12 +1352,6 @@ interface CoDriver {
   watch: number
 }
 
-interface Vehicle {
-  obj: THREE.Object3D
-  speed: number
-  dir: 1 | -1
-}
-
 interface SignalModel {
   red: THREE.MeshStandardMaterial
   green: THREE.MeshStandardMaterial
@@ -1629,6 +1363,12 @@ export class World3D {
   private camera = new THREE.PerspectiveCamera(55, 1, 0.1, 2500)
   private sun!: THREE.DirectionalLight
   private hemi!: THREE.HemisphereLight
+  private env!: THREE.WebGLRenderTarget
+  private frame!: FrameRenderer
+  private quality: Quality
+  private bmrcl: BmrclFactory | null = null
+  private indoorMats = new Set<THREE.MeshStandardMaterial>()
+  private glossMaps = new Map<Nose, THREE.Texture>()
   /** The line's underground stretches (line metres), clipped to the built world */
   private tun: { from: number; to: number; open0: boolean; open1: boolean }[] = []
   /** 0 out in the open, 1 deep in a tunnel (eased): dims the daylight and closes the fog in */
@@ -1637,7 +1377,7 @@ export class World3D {
   private train!: TrainModel
   private other!: TrainModel
   private otherZ = -1800
-  private vehicles: Vehicle[] = []
+  private traffic: Traffic | null = null
   private signals: SignalModel[] = []
   /** platform passengers: one figure per person in view, recycled when they leave */
   private figs = new Map<Person, Figure>()
@@ -1686,7 +1426,11 @@ export class World3D {
   private signalsFor: unknown = null
   private destKey = ''
   /** Static scenery with its extent along the line, hidden when far from the train */
-  private cullables: { obj: THREE.Object3D; z0: number; z1: number }[] = []
+  private cullables: { obj: THREE.Object3D; z0: number; z1: number; mid: THREE.Vector3; r: number; shade: { list: THREE.Object3D[]; on: boolean } }[] = []
+  private carShade = new Map<BmrclCar, { list: THREE.Object3D[]; on: boolean }>()
+  private frustum = new THREE.Frustum()
+  private viewProj = new THREE.Matrix4()
+  private sphere = new THREE.Sphere()
   /** Interchange with the other line: where its viaduct crosses ours, and its train on it */
   private cross: { at: number; line: Line; deckY: number; stationU: number } | null = null
   /** Depot yards beside the line (right-hand side, beyond the road), each with its ramp */
@@ -1760,7 +1504,8 @@ export class World3D {
   private saloonDoors: { mesh: THREE.Mesh; d: number; dir: 1 | -1 }[] = []
   private saloonPis: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; label: string } | null = null
 
-  constructor(canvas: HTMLCanvasElement, limitAt: (g: Game) => number, opts: { passenger?: boolean; seed?: number } = {}) {
+  constructor(canvas: HTMLCanvasElement, limitAt: (g: Game) => number, opts: { passenger?: boolean; seed?: number; quality?: Quality } = {}) {
+    this.quality = opts.quality ?? 'high'
     this.passenger = !!opts.passenger
     if (this.passenger) this.camMode = 'saloon'
     this.limitFn = limitAt
@@ -1787,10 +1532,11 @@ export class World3D {
       open1: Number.isFinite(t.to),
     }))
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
+    this.frame = new FrameRenderer(this.renderer, this.scene, this.camera, this.quality)
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.05
+    this.renderer.toneMappingExposure = 0.98
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
 
     this.scene.add(this.root)
@@ -1806,6 +1552,7 @@ export class World3D {
     STATIONS.forEach((st) => this.buildStation(st.x, st.name, st.local, st.note, st.platforms ?? 2, !!st.underground))
     this.buildSigns()
     this.buildCrossing()
+    this.splitLong()
     this.collectCullables()
     this.train = this.buildTrain(opts.seed ?? 1, STATIONS[STATIONS.length - 1].local) // the seed picks the train number
     this.scene.add(this.train.group) // ours is outside root: it never turns round
@@ -1818,12 +1565,26 @@ export class World3D {
     this.train.group.add(beam, beam.target)
     this.headBeam = beam
     if (this.passenger) this.saloon = this.buildSaloon(this.train.group)
+    // inside our train only a little of the sky gets in
+    const shared = new Set<THREE.Material>(Object.values(this.M))
+    for (const o of [this.cab, this.saloon])
+      o?.traverse((c) => {
+        const mat = (c as THREE.Mesh).material
+        for (const m of Array.isArray(mat) ? mat : [mat])
+          if (m instanceof THREE.MeshStandardMaterial && !shared.has(m)) {
+            m.envMap = this.env.texture
+            this.indoorMats.add(m)
+          }
+      })
     this.other = this.buildTrain(99, STATIONS[0].local)
     this.other.group.rotation.y = Math.PI
     this.other.group.position.x = OTHER_X
     this.setLamps(this.other, true)
     this.buildCrossTrain()
-    if (!AT_GRADE) this.buildTraffic()
+    if (!AT_GRADE) {
+      this.traffic = new Traffic(this.env.texture, this.rand, CITY.area)
+      this.root.add(this.traffic.group)
+    }
   }
 
   resize(W: number, H: number, dpr: number) {
@@ -1831,6 +1592,7 @@ export class World3D {
     this.H = H
     this.renderer.setPixelRatio(dpr)
     this.renderer.setSize(W, H, false)
+    this.frame.setSize(W * dpr, H * dpr)
     this.camera.aspect = W / H
     this.camera.updateProjectionMatrix()
   }
@@ -1853,6 +1615,8 @@ export class World3D {
         mat.dispose()
       }
     })
+    this.env.dispose()
+    this.frame.dispose()
     this.renderer.dispose()
   }
 
@@ -1880,40 +1644,54 @@ export class World3D {
   }
 
   private buildSky() {
-    this.scene.background = canvasTex(2, 512, (c) => {
-      const g = c.createLinearGradient(0, 0, 0, 512)
-      g.addColorStop(0, '#5f9fd6')
-      g.addColorStop(0.55, '#a9d0ea')
-      g.addColorStop(0.8, '#e3eef3')
-      g.addColorStop(1, '#f2e6d6')
-      c.fillStyle = g
-      c.fillRect(0, 0, 2, 512)
-    })
-    this.scene.fog = new THREE.Fog('#dfe9ee', 180, 1100)
+    this.scene.fog = new THREE.Fog(HAZE, 180, 1100)
+    // the sky lights everything through the environment map, which is also what metal and glass reflect
+    this.env = bakeEnvironment(this.renderer)
+    this.scene.environment = this.env.texture
 
-    this.hemi = new THREE.HemisphereLight('#d6ecff', '#b39a72', 1.1)
+    // a little extra light bounced up off the streets
+    this.hemi = new THREE.HemisphereLight('#cfe0f2', '#c9a878', HEMI)
     this.scene.add(this.hemi)
-    const sun = new THREE.DirectionalLight('#fff1d6', 2.6)
+    const sun = new THREE.DirectionalLight(SUN_COLOR, SUN_INTENSITY)
     sun.castShadow = true
-    sun.shadow.mapSize.set(2048, 2048)
     const sc = sun.shadow.camera
-    sc.left = -70
-    sc.right = 70
-    sc.top = 70
-    sc.bottom = -70
+    sc.left = -SHADOW_R
+    sc.right = SHADOW_R
+    sc.top = SHADOW_R
+    sc.bottom = -SHADOW_R
     sc.near = 1
-    sc.far = 400
-    sun.shadow.bias = -0.0005
+    sc.far = 420
+    sun.shadow.bias = -0.0002
+    sun.shadow.normalBias = 0.035
     this.sun = sun
     this.scene.add(sun, sun.target)
+    this.setShadowSize()
+  }
 
-    // a soft sun disc in the distance
-    const disc = new THREE.Mesh(
-      new THREE.CircleGeometry(40, 32),
-      new THREE.MeshBasicMaterial({ color: '#fff6d8', fog: false }),
-    )
-    disc.name = 'sunDisc'
-    this.scene.add(disc)
+  private setShadowSize() {
+    const n = this.quality === 'high' ? 4096 : 2048
+    this.sun.shadow.mapSize.set(n, n)
+    this.sun.shadow.map?.dispose()
+    this.sun.shadow.map = null
+  }
+
+  /** 'high': contact shading and sharper shadows. 'low': for phones and slow graphics */
+  setQuality(q: Quality) {
+    if (q === this.quality) return
+    this.quality = q
+    this.frame.setQuality(q)
+    this.setShadowSize()
+  }
+
+  /** Points the sun's shadows at a place, in whole shadow-map pixels so their edges don't crawl as the train moves */
+  private aimSun(at: THREE.Vector3) {
+    const px = (2 * SHADOW_R) / this.sun.shadow.mapSize.x
+    const right = new THREE.Vector3().crossVectors(UP, SUN_DIR).normalize()
+    const up = new THREE.Vector3().crossVectors(SUN_DIR, right)
+    const t = this.sun.target.position.set(0, 0, 0)
+    for (const axis of [right, up]) t.addScaledVector(axis, Math.round(at.dot(axis) / px) * px)
+    t.addScaledVector(SUN_DIR, at.dot(SUN_DIR))
+    this.sun.position.copy(t).addScaledVector(SUN_DIR, 200)
   }
 
   private buildGround() {
@@ -3719,10 +3497,16 @@ export class World3D {
     const M = this.M
     const group = new THREE.Group()
     const cars: Car[] = []
-    const lampMat = () => new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 2 })
+    const lampMat = () => new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 1.5 })
     const frontLamp = lampMat()
     const rearLamp = lampMat()
     const num = trainNumber(seed, LINE.id)
+    if (CITY.train === 'bmrcl') {
+      this.bmrcl ??= new BmrclFactory(this.env.texture)
+      const t = this.bmrcl.build(CARS, CAR_GAP, paint.accent, dest, num, frontLamp, rearLamp)
+      this.root.add(t.group)
+      return { num, group: t.group, cars, modelled: t.cars, frontLamp, rearLamp, doorT: 0, setDest: t.setDest }
+    }
     const was = paint
     if (MONO) paint = monoLivery(seed)
     const noseTex = noseTextures(dest, num)
@@ -3744,16 +3528,23 @@ export class World3D {
       tex.anisotropy = 8
       tex.repeat.set(1 / (TU1 - TU0), 1 / (TY1 - TY0))
       tex.offset.set(-TU0 / (TU1 - TU0), -TY0 / (TY1 - TY0))
-      const sideMat = new THREE.MeshStandardMaterial({ map: tex, metalness: 0.1, roughness: 0.45 })
-      // the off side never opens: same livery, doors painted shut once
+            // the off side never opens: same livery, doors painted shut once
       const shutCanvas = document.createElement('canvas')
       shutCanvas.width = canvas.width
       shutCanvas.height = canvas.height
       drawCarSide(shutCanvas.getContext('2d')!, nose, 0, seed * 10 + k, num, false)
       const shutTex = tex.clone()
-      shutTex.image = shutCanvas
+      shutTex.source = new THREE.TextureSource(shutCanvas) // a clone shares its image: setting .image would change both
       shutTex.needsUpdate = true
-      const shutMat = new THREE.MeshStandardMaterial({ map: shutTex, metalness: 0.1, roughness: 0.45 })
+      let gloss = this.glossMaps.get(nose)
+      if (!gloss) {
+        gloss = tex.clone()
+        gloss.source = new THREE.TextureSource(glossCanvas(shutCanvas))
+        gloss.colorSpace = THREE.NoColorSpace
+        gloss.needsUpdate = true
+        this.glossMaps.set(nose, gloss)
+      }
+      const [sideMat, shutMat] = [tex, shutTex].map((map) => new THREE.MeshStandardMaterial({ map, metalness: 1, roughness: 1, metalnessMap: gloss, roughnessMap: gloss }))
 
       const depth = WIDTH - 2 * BEVEL
       const geo = new THREE.ExtrudeGeometry(carShape(nose), { depth, bevelEnabled: true, bevelThickness: BEVEL, bevelSize: BEVEL, bevelSegments: 3, curveSegments: 14 })
@@ -3837,8 +3628,7 @@ export class World3D {
       // cab ends: coupler and lamps (mask, windscreen and LED are painted on the nose)
       if (nose !== 'none') {
         const front = nose === 'front'
-        // coupler housing under the nose: yellow on BMRCL's trains, dark on CMRL's
-        const coupler = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.36, 0.5), CITY.train !== 'bmrcl' ? M.dark : M.yellow)
+        const coupler = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.36, 0.5), M.dark)
         coupler.position.set(front ? CAR_LEN + 0.15 : -0.15, 0.72, 0)
         if (!MONO) car.add(coupler) // the beam is where a coupler would be
         const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.36), M.dark)
@@ -3846,14 +3636,12 @@ export class World3D {
         if (!MONO) car.add(head)
 
         const lampMatHere = front ? frontLamp : rearLamp
-        // lamps at the lower corners: slim clusters on BMRCL's trains, a row of round lamps in
-        // each black cluster on CMRL's
-        const cmrl = CITY.train !== 'bmrcl'
+        // lamps at the lower corners: a row of round lamps in each black cluster on CMRL's trains
         const emu = CITY.train === 'emu'
-        for (const side of emu ? [-0.9, 0.9] : cmrl ? [-0.78, 0.78] : [-0.84, 0.84]) {
-          const l = new THREE.Mesh(emu ? new THREE.CircleGeometry(0.08, 12) : cmrl ? new THREE.PlaneGeometry(0.5, 0.1) : new THREE.PlaneGeometry(0.38, 0.11), lampMatHere)
+        for (const side of emu ? [-0.9, 0.9] : [-0.78, 0.78]) {
+          const l = new THREE.Mesh(emu ? new THREE.CircleGeometry(0.08, 12) : new THREE.PlaneGeometry(0.5, 0.1), lampMatHere)
           l.rotation.y = front ? Math.PI / 2 : -Math.PI / 2
-          l.position.set(front ? CAR_LEN + (emu ? 0.135 : 0.09) : emu ? -0.135 : -0.09, emu ? 1.69 : cmrl ? 1.6 : 1.45, side)
+          l.position.set(front ? CAR_LEN + (emu ? 0.135 : 0.09) : emu ? -0.135 : -0.09, emu ? 1.69 : 1.6, side)
           car.add(l)
         }
       }
@@ -3868,7 +3656,7 @@ export class World3D {
       }
     }
     this.root.add(group)
-    return { num, group, cars, frontLamp, rearLamp, doorT: 0, setDest: noseTex.setDest }
+    return { num, group, cars, modelled: [], frontLamp, rearLamp, doorT: 0, setDest: noseTex.setDest }
   }
 
   /** A single-arm pantograph on a car's roof at x (car's own axes: x along, z across), its knee pointing way f */
@@ -3924,53 +3712,6 @@ export class World3D {
     t.rearLamp.color.copy(t.rearLamp.emissive)
   }
 
-  private buildTraffic() {
-    const lanes: [number, 1 | -1][] = [
-      [-11.5, 1],
-      [-8, 1],
-      [-4.5, 1],
-      [8.9, -1],
-      [12.4, -1],
-      [15.9, -1],
-    ]
-    const colors = ['#e8e8e8', '#c0392b', '#2c3e50', '#7f8c8d', '#2980b9', '#f5f5f5', '#8e44ad', '#1abc9c', '#d35400']
-    const glass = new THREE.MeshStandardMaterial({ color: '#28323d', metalness: 0.5, roughness: 0.2 })
-    for (let i = 0; i < 36; i++) {
-      const [x, dir] = lanes[i % lanes.length]
-      const r = this.rand()
-      const g = new THREE.Group()
-      let speed: number
-      if (r < 0.35) {
-        // auto-rickshaw
-        const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1, 2.6), new THREE.MeshStandardMaterial({ color: '#2e7d32' }))
-        body.position.y = 1.15
-        const base = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.55, 2.62), new THREE.MeshStandardMaterial({ color: '#f2c230' }))
-        base.position.y = 0.5
-        g.add(body, base)
-        speed = 7 + this.rand() * 5
-      } else if (r < 0.47) {
-        const body = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.9, 11), new THREE.MeshStandardMaterial({ color: '#2b6cb0' }))
-        body.position.y = 1.85
-        const win = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.9, 10), glass)
-        win.position.y = 2.4
-        g.add(body, win)
-        speed = 6 + this.rand() * 4
-      } else {
-        const mat = new THREE.MeshStandardMaterial({ color: colors[Math.floor(this.rand() * colors.length)], metalness: 0.4, roughness: 0.4 })
-        const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.7, 4.3), mat)
-        body.position.y = 0.65
-        const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 2.2), glass)
-        cabin.position.set(0, 1.25, 0.2)
-        g.add(body, cabin)
-        speed = 8 + this.rand() * 8
-      }
-      g.traverse((o) => (o.castShadow = true))
-      g.position.set(x, GROUND_Y, -this.rand() * 600 + 200)
-      this.root.add(g)
-      this.vehicles.push({ obj: g, speed, dir })
-    }
-  }
-
   // ------------------------------------------------------------------ frame
 
   /**
@@ -3990,18 +3731,140 @@ export class World3D {
    * three's own frustum culling is off (it can't see the bend), so instead hide whatever static
    * scenery is well beyond the fog. Pieces that run the whole line (deck, road, ground) stay on.
    */
+  /**
+   * Cuts pieces that run the length of the line (rails, walls, rows of trees) into stretches, so only
+   * those in view are drawn. The stretches share the original's vertices.
+   */
+  private splitLong() {
+    const CHUNK = 400
+    this.root.updateMatrixWorld(true)
+    const v = new THREE.Vector3()
+    const m4 = new THREE.Matrix4()
+    const col = new THREE.Color()
+    for (const o of [...this.root.children]) {
+      if (!(o instanceof THREE.Mesh) || o.children.length || Array.isArray(o.material)) continue
+      const box = new THREE.Box3().setFromObject(o)
+      if (!(box.max.z - box.min.z > CHUNK * 2)) continue
+      const bins = new Map<number, number[]>()
+      const put = (z: number, ...k: number[]) => {
+        const b = Math.floor(z / CHUNK)
+        const list = bins.get(b)
+        if (list) list.push(...k)
+        else bins.set(b, k)
+      }
+      const parts: THREE.Mesh[] = []
+      const geo = o.geometry as THREE.BufferGeometry
+      if (o instanceof THREE.InstancedMesh) {
+        for (let i = 0; i < o.count; i++) {
+          o.getMatrixAt(i, m4)
+          put(v.setFromMatrixPosition(m4).applyMatrix4(o.matrixWorld).z, i)
+        }
+        for (const list of bins.values()) {
+          const p = new THREE.InstancedMesh(geo, o.material, list.length)
+          list.forEach((i, k) => {
+            o.getMatrixAt(i, m4)
+            p.setMatrixAt(k, m4)
+            if (o.instanceColor) {
+              o.getColorAt(i, col)
+              p.setColorAt(k, col)
+            }
+          })
+          parts.push(p)
+        }
+        o.dispose()
+      } else {
+        const pos = geo.getAttribute('position')
+        const at = (i: number) => (geo.index ? geo.index.getX(i) : i)
+        const n = geo.index ? geo.index.count : pos.count
+        for (let t = 0; t < n; t += 3) {
+          const [a, b, c] = [at(t), at(t + 1), at(t + 2)]
+          v.set((pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3, (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3, (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3)
+          put(v.applyMatrix4(o.matrixWorld).z, a, b, c)
+        }
+        for (const list of bins.values()) {
+          const g = new THREE.BufferGeometry()
+          for (const [name, attr] of Object.entries(geo.attributes)) g.setAttribute(name, attr)
+          g.setIndex(list)
+          // its extent is that of its own triangles, not of all the shared vertices
+          g.boundingBox = new THREE.Box3()
+          for (const i of list) g.boundingBox.expandByPoint(v.fromBufferAttribute(pos, i))
+          parts.push(new THREE.Mesh(g, o.material))
+        }
+      }
+      for (const p of parts) {
+        p.name = o.name
+        p.position.copy(o.position)
+        p.quaternion.copy(o.quaternion)
+        p.scale.copy(o.scale)
+        p.castShadow = o.castShadow
+        p.receiveShadow = o.receiveShadow
+        p.renderOrder = o.renderOrder
+        this.root.add(p)
+      }
+      this.root.remove(o)
+    }
+  }
+
+  /** The meshes under an object that cast shadows, to switch off while it is outside the shadow map */
+  private castersOf(o: THREE.Object3D) {
+    const list: THREE.Object3D[] = []
+    o.traverse((c) => c.castShadow && list.push(c))
+    return { list, on: true }
+  }
+
   private collectCullables() {
     const box = new THREE.Box3()
     for (const obj of this.root.children) {
       if (obj === this.signalGroup) continue
       box.setFromObject(obj)
       if (box.isEmpty() || !Number.isFinite(box.min.z) || box.max.z - box.min.z > 3000) continue
-      this.cullables.push({ obj, z0: box.min.z, z1: box.max.z })
+      const size = box.getSize(new THREE.Vector3())
+      this.cullables.push({ obj, z0: box.min.z, z1: box.max.z, mid: box.getCenter(new THREE.Vector3()), r: (size.length() / 2) * 1.1 + 2, shade: this.castersOf(obj) })
     }
   }
+  /**
+   * Hides scenery too far along the line, and whatever the camera isn't looking at. three's own culling
+   * can't be used: it tests where things stand on the straight line, before the track is bent. Things
+   * near the camera always stay, as their shadows may fall into view.
+   */
   private cullFar(frontZ: number) {
     const R = 1500
-    for (const c of this.cullables) c.obj.visible = c.z1 > frontZ - R && c.z0 < frontZ + R
+    const cam = this.camera
+    cam.updateMatrixWorld()
+    this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
+    this.root.updateMatrixWorld()
+    const near = (r: number) => this.sphere.center.distanceTo(cam.position) - r < 90
+    // nothing further out than this can throw a shadow into the shadow map
+    const shadeIf = (s: { list: THREE.Object3D[]; on: boolean }, r: number) => {
+      const on = this.sphere.center.distanceTo(this.sun.target.position) - r < SHADOW_R * 2.2
+      if (on === s.on) return
+      s.on = on
+      for (const o of s.list) o.castShadow = on
+    }
+    for (const c of this.cullables) {
+      let on = c.z1 > frontZ - R && c.z0 < frontZ + R
+      if (on) {
+        this.sphere.radius = c.r
+        bend(this.sphere.center.copy(c.mid).applyMatrix4(this.root.matrixWorld), this.sphere.center)
+        on = near(c.r) || this.frustum.intersectsSphere(this.sphere)
+        if (on) shadeIf(c.shade, c.r)
+      }
+      c.obj.visible = on
+    }
+    // Bengaluru's trains, car by car: out of view, or too far off for the small parts to show
+    this.bmrcl?.cars.forEach((c) => {
+      c.car.updateWorldMatrix(true, false)
+      this.sphere.radius = 14
+      bend(this.sphere.center.set(CAR_LEN / 2, 2, 0).applyMatrix4(c.car.matrixWorld), this.sphere.center)
+      const on = near(14) || (this.frustum.intersectsSphere(this.sphere) && this.sphere.center.distanceTo(cam.position) < 1000)
+      const fine = this.sphere.center.distanceTo(cam.position) < 85
+      if (c.car.visible !== on) c.car.visible = on
+      for (const o of c.fine) o.visible = fine
+      if (!on) return
+      let shade = this.carShade.get(c)
+      if (!shade) this.carShade.set(c, (shade = this.castersOf(c.car)))
+      shadeIf(shade, 14)
+    })
   }
 
   /** Distance along the rendered track: from the first station running up, from the last running down */
@@ -4020,7 +3883,6 @@ export class World3D {
     }
     this.ensureSignals(g)
     this.updateDestination(g)
-    this.cullFar(frontZ)
     // bounding volumes are in straight space, so three's culling would hide things on the curves
     const count = this.scene.children.length + this.root.children.length
     if (count !== this.culledCount) {
@@ -4035,6 +3897,11 @@ export class World3D {
       for (const c of this.train.cars) {
         drawCarSide(c.canvas.getContext('2d')!, c.nose, g.doorT, c.seed, c.num, true)
         c.tex.needsUpdate = true
+      }
+      // the leaves slide apart along the outside of the body
+      for (const c of this.train.modelled) {
+        c.leaves[0].position.x = -0.68 * g.doorT
+        c.leaves[1].position.x = 0.68 * g.doorT
       }
     }
     this.setLamps(this.train, !g.reverse, this.lightsOn)
@@ -4058,26 +3925,34 @@ export class World3D {
     if ((this.otherZ - frontZ) * d > 400) this.otherZ = frontZ - d * (1400 + this.rand() * 900)
     this.other.group.position.z = this.otherZ
 
-    // traffic: kept in a window around the train, more of it ahead than behind
-    for (const v of this.vehicles) {
-      v.obj.position.z += v.speed * v.dir * dt
-      v.obj.rotation.y = v.dir > 0 ? 0 : Math.PI
-      const ahead = (frontZ - v.obj.position.z) * d
-      if (ahead < -220) v.obj.position.z = frontZ - d * (450 + this.rand() * 150)
-      else if (ahead > 650) v.obj.position.z = frontZ + d * (120 + this.rand() * 80)
-      // over a tunnel the street is raised; on the slopes down to a tunnel mouth the lanes are cut away
-      const gy = this.surfAt(-v.obj.position.z)
-      v.obj.visible = gy === GROUND_Y || gy === SURF
-      v.obj.position.y = gy
-    }
+    // traffic. Over a tunnel the street is raised; on the slopes down to a tunnel mouth the lanes are cut away
+    this.traffic?.update(
+      dt,
+      frontZ,
+      d,
+      (z) => {
+        const y = this.surfAt(-z)
+        return y === GROUND_Y || y === SURF ? y : null
+      },
+      (x, y, z, r) => {
+        this.sphere.radius = r + 3
+        bend(this.sphere.center.set(x, y, z).applyMatrix4(this.root.matrixWorld), this.sphere.center)
+        return this.sphere.center.distanceTo(this.camera.position) < 60 || this.frustum.intersectsSphere(this.sphere)
+      },
+    )
 
     // in a tunnel the daylight fades and the fog closes in, dark beyond the lamps
     this.dark += (this.tunnelDark(g.x) - this.dark) * Math.min(1, dt * 2)
     const k = this.dark
-    this.hemi.intensity = 1.1 * (1 - 0.7 * k)
-    this.sun.intensity = 2.6 * (1 - 0.92 * k)
+    this.hemi.intensity = HEMI + 0.05 * k
+    const day = 1 - 0.85 * k
+    this.scene.environmentIntensity = SKY_LIGHT * day
+    this.bmrcl?.setDaylight(day)
+    this.traffic?.setDaylight(day)
+    for (const m of this.indoorMats) m.envMapIntensity = 0.42 * day
+    this.sun.intensity = SUN_INTENSITY * (1 - 0.92 * k)
     const fog = this.scene.fog as THREE.Fog
-    fog.color.set('#dfe9ee').lerp(TUNNEL_FOG, k)
+    fog.color.set(HAZE).lerp(TUNNEL_FOG, k)
     fog.near = 180 - 150 * k
     fog.far = 1100 - 800 * k
 
@@ -4095,15 +3970,18 @@ export class World3D {
     this.updateSaloon(g)
 
     // sun + shadows follow the train
-    const at = bend(new THREE.Vector3(0, 0, -this.dispS(g) - 10))
-    this.sun.target.position.copy(at)
-    this.sun.position.set(at.x + 60, 110, at.z + 60)
-    const disc = this.scene.getObjectByName('sunDisc')!
-    disc.position.set(at.x + 500, 380, at.z - 1490)
-    disc.lookAt(this.camera.position)
+    const at = bend(new THREE.Vector3(0, 0, -this.dispS(g) + (this.camMode === 'cab' ? -30 : 20)))
+    this.aimSun(at)
 
     this.updateCamera(g, dt, topH, botH)
-    this.renderer.render(this.scene, this.camera)
+    this.cullFar(frontZ)
+    // the car the camera rides in has its own detailed interior
+    const riding = this.camMode === 'cab' ? 0 : this.camMode === 'saloon' ? saloonCar() : -1
+    this.train.modelled.forEach((c, i) => c.hide.forEach((o) => {
+      if (i === riding) o.visible = false
+      else if (!c.fine.includes(o)) o.visible = true
+    }))
+    this.frame.render()
   }
 
   private culledCount = -1

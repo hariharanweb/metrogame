@@ -21,6 +21,7 @@ import {
   type Game,
 } from './game/engine'
 import { CAM_LABELS, World3D } from './game/world3d'
+import type { Quality } from './game/light'
 import { Sound } from './game/sound'
 import { announcement, type Lang } from './game/announce'
 import { autoDrive, newAto } from './game/ato'
@@ -202,7 +203,14 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   let g: Game = newGame(xfer ? { station: xfer.station, dir: xfer.dir } : undefined)
   /** Where (and when) the passenger got on, for the summary when they get off */
   let boarded = { station: g.dwell!.station, trip: g.trip, time: g.time }
-  const world = new World3D(canvas, speedLimit, { passenger, seed })
+  /** High adds contact shading and sharper shadows; phones and tablets start on low */
+  let graphics: Quality = prefs.graphics ?? (touch ? 'low' : 'high')
+  const world = new World3D(canvas, speedLimit, { passenger, seed, quality: graphics })
+  const graphicsLabel = () => `Graphics: ${graphics === 'high' ? 'High' : 'Low (faster)'}`
+  function setGraphics(q: Quality) {
+    graphics = q
+    world.setQuality(q)
+  }
   $('#hud-trainno').textContent = world.trainNo
   /** The passenger's phone: what it knows about the trip comes from here */
   const phone = passenger
@@ -366,6 +374,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
         <h1>Paused</h1>
         <button class="primary" data-ov="resume">Resume</button>
         <button class="secondary" data-ov="restart">${passenger ? 'Start the journey again' : 'Restart run'}</button>
+        <button class="secondary" data-ov="graphics">${graphicsLabel()}</button>
         <a href="#/${passenger ? 'play' : 'ride'}/${line}" class="ov-link">${passenger ? 'Drive the train instead →' : 'Ride as a passenger instead →'}</a>
       </div>`
   }
@@ -498,6 +507,11 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-ov]')?.dataset.ov
     if (act === 'start' || act === 'resume') start()
     else if (act === 'restart') restart()
+    else if (act === 'graphics') {
+      setGraphics(graphics === 'high' ? 'low' : 'high')
+      prefs.graphics = graphics
+      overlay.querySelector('[data-ov="graphics"]')!.textContent = graphicsLabel()
+    }
     else if (act?.startsWith('xfer:')) changeLine(act)
     else if (act?.startsWith('board:')) {
       const [, i, d] = act.split(':')
@@ -590,11 +604,21 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   let fpsFrames = 0
   let fpsT = 0
   let fpsLast = performance.now()
+  let slowT = 0
   function tickFps(now: number) {
     fpsFrames++
     fpsT = now - fpsLast
     if (fpsT < 500) return
     const fps = (fpsFrames * 1000) / fpsT
+    // too slow for about four seconds of driving, and nobody has chosen: drop to low graphics
+    if (graphics === 'high' && prefs.graphics === null && mode === 'running' && fpsT < 1500) {
+      slowT = fps < 28 ? slowT + fpsT : 0
+      if (slowT > 4000) {
+        setGraphics('low')
+        prefs.graphics = 'low'
+        say(g, 'Graphics set to low to keep things smooth (change it in Pause)', 'info')
+      }
+    }
     fpsEl.textContent = `${Math.round(fps)} FPS · ${(fpsT / fpsFrames).toFixed(1)} ms`
     fpsEl.dataset.level = fps >= 50 ? 'good' : fps >= 30 ? 'ok' : 'bad'
     fpsFrames = 0
@@ -1149,7 +1173,7 @@ interface Transfer {
 }
 
 /** Stateless: nothing is written to browser storage. Settings and line changes live in memory until the tab reloads. */
-const prefs: { fpsHidden: boolean | null; announce: string } = { fpsHidden: null, announce: '' }
+const prefs: { fpsHidden: boolean | null; announce: string; graphics: Quality | null } = { fpsHidden: null, announce: '', graphics: null }
 let pendingTransfer: Transfer | null = null
 
 /** A line change handed over from the previous page, if it was for this line and role */
