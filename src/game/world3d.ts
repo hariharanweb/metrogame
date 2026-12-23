@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { distToStop, effectiveNotch, leverOf, type Game, type Person } from './engine'
 import { bend, installTrackBend, trackAngle } from './track'
 import { bakeEnvironment, FrameRenderer, HAZE, SUN_COLOR, SUN_DIR, SUN_INTENSITY, SKY_LIGHT, type Quality } from './light'
-import { BmrclFactory, BOTTOM, TOP, WIDTH, type BmrclCar, type Nose } from './bmrcl'
+import { MetroFactory, BOTTOM, TOP, WIDTH, type MetroCar, type Nose } from './metro'
 import { Traffic } from './traffic'
 import { buildFigure, dress, HIP_Y, NOMINAL_HEIGHT, poseHoldRail, poseSit, poseUpright, randomLook, setOpacity, type Figure, type Look } from './people'
 import { CITY, CARS, CAR_GAP, CAR_LEN, DOOR_OFFSETS, depotSites, doorPositions, LIMIT_ZONES, LINE_MAX, PLATFORM_FROM, PLATFORM_TO, STATIONS, LINE, LINES, terminusOf, tunnels, type DepotSite, type Dir, type Line } from './data'
@@ -702,14 +702,8 @@ function carShape(nose: Nose) {
   const t = TOP
   const b = BOTTOM
   const r = 0.3
-  s.moveTo(nose === 'rear' ? (CITY.train === 'emu' ? 0.45 : 1.7) : r, t)
-  const flat = CITY.train === 'emu'
-  if (nose === 'front' && flat) {
-    s.lineTo(L - 0.45, t)
-    s.quadraticCurveTo(L - 0.05, t - 0.02, L - 0.02, t - 0.4)
-    s.lineTo(L, b + 0.25)
-    s.quadraticCurveTo(L, b, L - 0.25, b)
-  } else if (nose === 'front') {
+  s.moveTo(nose === 'rear' ? 1.7 : r, t)
+  if (nose === 'front') {
     s.lineTo(L - 1.7, t)
     s.quadraticCurveTo(L - 0.5, t - 0.15, L - 0.15, t - 1.9)
     s.quadraticCurveTo(L + 0.05, b + 0.9, L - 0.05, b + 0.3)
@@ -720,12 +714,7 @@ function carShape(nose: Nose) {
     s.lineTo(L, b + r)
     s.quadraticCurveTo(L, b, L - r, b)
   }
-  if (nose === 'rear' && flat) {
-    s.lineTo(0.25, b)
-    s.quadraticCurveTo(0, b, 0, b + 0.25)
-    s.lineTo(0.02, t - 0.4)
-    s.quadraticCurveTo(0.05, t - 0.02, 0.45, t)
-  } else if (nose === 'rear') {
+  if (nose === 'rear') {
     s.lineTo(0.6, b)
     s.quadraticCurveTo(0.2, b, 0.05, b + 0.3)
     s.quadraticCurveTo(-0.05, b + 0.9, 0.15, t - 1.9)
@@ -761,8 +750,7 @@ function shapeCabEnd(src: THREE.BufferGeometry, nose: Nose): THREE.BufferGeometr
     z0[i] = z
     const f = Math.max(0, Math.min(1, front ? (u - (CAR_LEN - NOSE_LEN)) / NOSE_LEN : (NOSE_LEN - u) / NOSE_LEN))
     const h = Math.max(-1, Math.min(1, (y - yMid) / yHalf))
-    const pinch = CITY.train === 'emu' ? 0.25 : 1 // the EMU's cab is nearly flat
-    pos.setZ(i, z * (1 - pinch * (0.2 * f * f + 0.14 * f * f * h * h)))
+    pos.setZ(i, z * (1 - (0.2 * f * f + 0.14 * f * f * h * h)))
   }
 
   // classify the triangles of the "sides" group (everything but the two car-side faces)
@@ -817,10 +805,9 @@ function shapeCabEnd(src: THREE.BufferGeometry, nose: Nose): THREE.BufferGeometr
 }
 
 /**
- * The painted cab end, seen head-on, after CMRL's Alstom Metropolis trains: a glossy royal-blue
- * nose, one big black windscreen with the orange LED destination display behind its top edge,
- * the CMRL emblem between two black lamp clusters, and a dark grey skirt and anticlimber.
- * Mumbai's trains share the shape, with the nose in the line's colour and an "M" for the emblem.
+ * The painted cab end of Mumbai Metro's trains, seen head-on: a glossy nose in the line's colour, one
+ * big black windscreen with the orange LED destination display behind its top edge, a round "M"
+ * between two black lamp clusters, and a dark grey skirt and anticlimber.
  * Returns the colour map and an emissive map (LED glow).
  */
 function noseTextures(dest: string, num: string) {
@@ -829,84 +816,8 @@ function noseTextures(dest: string, num: string) {
   const S = 512
   const X = (f: number) => f * S
   const Y = (y: number) => ((TOP - y) / (TOP - BOTTOM)) * S
-  const emu = CITY.train === 'emu'
-  const ledRect = emu ? ([X(0.27), Y(3.84), X(0.46), Y(3.6) - Y(3.84)] as const) : ([X(0.25), Y(3.7), X(0.5), Y(3.48) - Y(3.7)] as const)
-  /**
-   * The flat cab end of a Southern Railway EMU: white over a violet lower half with yellow lining,
-   * a route board over two square windscreens either side of a centre pillar, marker lamps low down
-   * in black housings, the coach number in white, and the dark buffer beam
-   */
-  const baseEmu = (c: CanvasRenderingContext2D) => {
-    const yellow = CITY.id === 'mbs' // Mumbai's have had yellow fronts since 2010, to be seen from far off
-    const body = c.createLinearGradient(0, 0, S, 0)
-    body.addColorStop(0, yellow ? '#dca912' : '#d9d7d0')
-    body.addColorStop(0.5, yellow ? '#fbd02c' : '#f4f3ef')
-    body.addColorStop(1, yellow ? '#dca912' : '#d9d7d0')
-    c.fillStyle = body
-    c.fillRect(0, 0, S, S)
-    c.fillStyle = pal.livery
-    c.fillRect(0, Y(2.1), S, Y(1.18) - Y(2.1))
-    c.fillStyle = '#f2c230'
-    c.fillRect(0, Y(2.1), S, 6)
-    c.fillRect(0, Y(1.3), S, 5)
-    // route board frame
-    c.fillStyle = '#1a1c20'
-    c.fillRect(X(0.24), Y(3.88), X(0.52), Y(3.56) - Y(3.88))
-    // windscreens: black rubber frames, tinted glass, a grey centre pillar
-    for (const [a, b] of [
-      [0.07, 0.47],
-      [0.53, 0.93],
-    ]) {
-      c.fillStyle = '#111317'
-      c.beginPath()
-      c.roundRect(X(a), Y(3.48), X(b - a), Y(2.32) - Y(3.48), 10)
-      c.fill()
-      const g = c.createLinearGradient(0, Y(3.44), 0, Y(2.36))
-      g.addColorStop(0, '#46586b')
-      g.addColorStop(0.35, '#26313d')
-      g.addColorStop(1, '#151b22')
-      c.fillStyle = g
-      c.beginPath()
-      c.roundRect(X(a + 0.015), Y(3.44), X(b - a - 0.03), Y(2.36) - Y(3.44), 7)
-      c.fill()
-      c.fillStyle = 'rgba(255,255,255,0.09)'
-      c.beginPath()
-      c.moveTo(X(a + 0.04), Y(3.42))
-      c.lineTo(X(a + 0.14), Y(3.42))
-      c.lineTo(X(a + 0.06), Y(2.4))
-      c.lineTo(X(a + 0.03), Y(2.6))
-      c.fill()
-      c.strokeStyle = '#050608'
-      c.lineWidth = 5
-      c.beginPath()
-      c.moveTo(X(a + 0.08), Y(2.42))
-      c.lineTo(X(b - 0.1), Y(2.5))
-      c.stroke()
-    }
-    // marker lamp housings, low at each corner
-    c.fillStyle = '#121418'
-    for (const f of [0.18, 0.82]) {
-      c.beginPath()
-      c.roundRect(X(f) - 46, Y(1.82), 92, Y(1.56) - Y(1.82), 8)
-      c.fill()
-    }
-    // grab handles and the coach number
-    c.fillStyle = '#c9ccd0'
-    for (const f of [0.03, 0.97]) c.fillRect(X(f) - 3, Y(3.2), 6, Y(2.2) - Y(3.2))
-    c.fillStyle = '#ffffff'
-    c.font = '800 26px system-ui, sans-serif'
-    c.textAlign = 'center'
-    c.textBaseline = 'middle'
-    c.fillText(num, X(0.5), Y(1.72))
-    c.textAlign = 'left'
-    c.textBaseline = 'alphabetic'
-    // buffer beam and the centre coupler's recess
-    c.fillStyle = '#2b2e33'
-    c.fillRect(0, Y(1.18), S, S)
-    c.fillStyle = '#17191c'
-    c.fillRect(X(0.4), Y(1.12), X(0.2), 40)
-  }
-  const base = emu ? baseEmu : (c: CanvasRenderingContext2D) => {
+  const ledRect = [X(0.25), Y(3.7), X(0.5), Y(3.48) - Y(3.7)] as const
+  const base = (c: CanvasRenderingContext2D) => {
     // glossy blue all over, lighter down the middle where the nose bulges towards you
     const body = c.createLinearGradient(0, 0, S, 0)
     body.addColorStop(0, shade(pal.livery, -0.28))
@@ -987,7 +898,7 @@ function noseTextures(dest: string, num: string) {
       }
     }
 
-    // the CMRL emblem in the middle: a silver ring round a "C" and the wave of the sea
+    // the emblem in the middle: a white disc with an M, ringed in silver
     const ex = X(0.5)
     const ey = Y(1.72)
     c.strokeStyle = '#dfe4ea'
@@ -995,34 +906,21 @@ function noseTextures(dest: string, num: string) {
     c.beginPath()
     c.arc(ex, ey, 22, 0, Math.PI * 2)
     c.stroke()
-    if (CITY.area === 'Mumbai') {
-      // a white disc with an M
-      c.fillStyle = '#ffffff'
-      c.fill()
-      c.strokeStyle = '#1f7a45'
-      c.lineWidth = 5
-      c.lineJoin = 'round'
-      c.beginPath()
-      c.moveTo(ex - 11, ey + 10)
-      c.lineTo(ex - 11, ey - 9)
-      c.lineTo(ex, ey + 4)
-      c.lineTo(ex + 11, ey - 9)
-      c.lineTo(ex + 11, ey + 10)
-      c.stroke()
-    } else {
-      c.lineWidth = 6
-      c.beginPath()
-      c.arc(ex, ey, 13, Math.PI * 0.3, Math.PI * 1.7)
-      c.stroke()
-      c.lineWidth = 3
-      c.beginPath()
-      c.moveTo(ex - 9, ey + 4)
-      c.quadraticCurveTo(ex, ey - 6, ex + 12, ey + 3)
-      c.stroke()
-    }
+    c.fillStyle = '#ffffff'
+    c.fill()
+    c.strokeStyle = '#1f7a45'
+    c.lineWidth = 5
+    c.lineJoin = 'round'
+    c.beginPath()
+    c.moveTo(ex - 11, ey + 10)
+    c.lineTo(ex - 11, ey - 9)
+    c.lineTo(ex, ey + 4)
+    c.lineTo(ex + 11, ey - 9)
+    c.lineTo(ex + 11, ey + 10)
+    c.stroke()
 
     // the train's number, small, in white beside the emblem
-    c.fillStyle = CITY.train === 'mumbai' || CITY.train === 'mono' ? pal.ink : '#f2f4f6'
+    c.fillStyle = pal.ink
     c.font = '800 18px system-ui, sans-serif'
     c.textAlign = 'center'
     c.textBaseline = 'middle'
@@ -1111,33 +1009,23 @@ function splitSides(src: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 /** One side of a car, painted for the city's trains */
-function drawCarSide(c: CanvasRenderingContext2D, nose: Nose, doorT: number, seed: number, num: string, mirror: boolean) {
-  const was = paint
-  if (CITY.train === 'mono') paint = monoLivery(Math.floor(seed / 10)) // seed: the train's × 10 + the car
-  drawCarSideCmrl(c, nose, doorT, seed, num, mirror)
-  paint = was
-}
-
 /**
  * Paints one side of a car: livery, windows, doors, cab glass and the train number.
  * The left side's texture is seen from behind, so its number is painted mirrored to read right.
  */
-function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number, seed: number, num: string, mirror: boolean) {
+function drawCarSide(c: CanvasRenderingContext2D, nose: Nose, doorT: number, seed: number, num: string, mirror: boolean) {
   const P = (u: number) => (u - TU0) * TS
   const Q = (y: number) => (TY1 - y) * TS
   const W = c.canvas.width
   const L = CAR_LEN
   const rnd = mulberry(seed)
 
-  // champagne stainless body, as on CMRL's Alstom cars; white on the suburban EMUs; plain silver in Mumbai
-  const emu = CITY.train === 'emu'
-  const silver = CITY.train === 'mumbai'
-  const mono = CITY.train === 'mono' // in one of its colours all over, with white stripes
-  const stripe = mono ? '#ffffff' : paint.livery
+  // a plain silver body
+  const stripe = paint.livery
   const body = c.createLinearGradient(0, Q(TOP), 0, Q(BOTTOM))
-  body.addColorStop(0, emu ? '#f4f3ef' : mono ? shade(paint.livery, 0.18) : silver ? '#dfe2e6' : '#e0d9c7')
-  body.addColorStop(0.5, emu ? '#e3e1db' : mono ? paint.livery : silver ? '#c8ccd1' : '#cbc3ae')
-  body.addColorStop(1, emu ? '#c6c3bb' : mono ? shade(paint.livery, -0.22) : silver ? '#a9aeb4' : '#aea692')
+  body.addColorStop(0, '#dfe2e6')
+  body.addColorStop(0.5, '#c8ccd1')
+  body.addColorStop(1, '#a9aeb4')
   c.fillStyle = body
   c.fillRect(0, 0, W, c.canvas.height)
   c.fillStyle = 'rgba(255,255,255,0.05)'
@@ -1165,16 +1053,6 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
     c.roundRect(P(a + 0.08), Q(3.4), (b - a - 0.16) * TS, 1.25 * TS, 0.08 * TS)
     c.fill()
   }
-  // the EMUs' windows are open, with horizontal steel bars across them
-  const bars = () => {
-    if (!emu) return
-    for (const [a, b] of panes) {
-      if (b - a < 0.6) continue
-      c.fillStyle = '#9aa0a6'
-      for (let y = 2.3; y < 3.38; y += 0.13) c.fillRect(P(a + 0.08), Q(y), (b - a - 0.16) * TS, 0.035 * TS)
-      for (let u = a + 1.1; u < b - 0.3; u += 1.1) c.fillRect(P(u), Q(3.4), 0.05 * TS, 1.25 * TS) // frames between panes
-    }
-  }
   c.fillStyle = 'rgba(14,12,18,0.6)'
   for (let j = 0; j < 12; j++) {
     const hx = P(1.5 + rnd() * (L - 3))
@@ -1185,18 +1063,11 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
     c.fill()
     c.fillRect(hx - 0.26 * TS, hy - 0.12 * TS, 0.52 * TS, Q(2.15) - hy + 0.12 * TS)
   }
-  bars()
-  // livery: the blue cant rail along the roof edge, and a slim blue stripe at the waist; on the EMUs
-  // a broad violet band below the windows and a thin one over them
-  const band = emu ? 0.62 : 0.13
+  // livery: the blue cant rail along the roof edge, and a slim stripe at the waist
+  const band = 0.13
   c.fillStyle = stripe
   c.fillRect(0, Q(TOP), W, (TOP - 3.66) * TS)
   c.fillRect(0, Q(2.0), W, band * TS)
-  if (emu) {
-    c.fillStyle = '#f2c230'
-    c.fillRect(0, Q(2.0 - band), W, 0.05 * TS) // yellow lining under the band
-  }
-
   // sliding doors: champagne leaves, tall dark windows, black edge seals, the stripe running across
   const o = 0.68 * doorT
   for (const d of DOOR_OFFSETS) {
@@ -1204,8 +1075,8 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
     c.fillRect(P(d - 0.72), Q(3.55), 1.44 * TS, 2.55 * TS) // the opening (dark when open)
     for (const l of [d - 0.7 - o, d + o]) {
       const leaf = c.createLinearGradient(0, Q(3.55), 0, Q(1.0))
-      leaf.addColorStop(0, mono ? shade(paint.livery, 0.3) : silver ? '#d6d9dd' : '#dbd4c1')
-      leaf.addColorStop(1, mono ? shade(paint.livery, 0.05) : silver ? '#b0b4ba' : '#b3ab97')
+      leaf.addColorStop(0, '#d6d9dd')
+      leaf.addColorStop(1, '#b0b4ba')
       c.fillStyle = leaf
       c.fillRect(P(l), Q(3.55), 0.7 * TS, 2.55 * TS)
       c.fillStyle = stripe
@@ -1230,27 +1101,9 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
     c.strokeRect(P(d - 0.72), Q(3.55), 1.44 * TS, 2.55 * TS)
   }
 
-  if (mono) {
-    // each car body stands for two short coaches: the joint between them
-    c.fillStyle = '#17191c'
-    c.fillRect(P(L / 2 - 0.3), 0, 0.6 * TS, c.canvas.height)
-  }
-
   // cab end: the blue of the nose wraps back along the side, raked forward at the top, with the
   // driver's side window in black
   const cab = (end: number, s: 1 | -1) => {
-    if (emu) {
-      // flat-fronted EMU: white cab side with the driver's sliding window and the cab door
-      const x0 = Math.min(P(end - s * 1.9), P(end))
-      c.fillStyle = '#eceae4'
-      c.fillRect(x0, Q(TOP - 0.3), 1.9 * TS, (TOP - 0.3 - 2.0) * TS)
-      c.fillStyle = '#15181c'
-      c.fillRect(Math.min(P(end - s * 1.5), P(end - s * 0.45)), Q(3.4), 1.05 * TS, 1.0 * TS)
-      c.strokeStyle = '#8b9096'
-      c.lineWidth = 3
-      c.strokeRect(Math.min(P(end - s * 1.75), P(end - s * 0.2)), Q(3.55), 1.55 * TS, 2.5 * TS)
-      return
-    }
     c.fillStyle = paint.livery
     c.beginPath()
     c.moveTo(P(end - s * 2.45), Q(TOP))
@@ -1275,7 +1128,7 @@ function drawCarSideCmrl(c: CanvasRenderingContext2D, nose: Nose, doorT: number,
   if (nose === 'rear') cab(0, -1)
 
   // train number on the body under the windows, in the two gaps between doors
-  c.fillStyle = mono ? '#ffffff' : '#3a3a3e'
+  c.fillStyle = '#3a3a3e'
   c.font = `800 ${Math.round(0.22 * TS)}px system-ui, sans-serif`
   c.textAlign = 'center'
   c.textBaseline = 'middle'
@@ -1298,11 +1151,10 @@ function glossCanvas(src: HTMLCanvasElement) {
   const c = cv.getContext('2d')!
   const img = src.getContext('2d')!.getImageData(0, 0, src.width, src.height)
   const d = img.data
-  const steel = CITY.train === 'cmrl' || CITY.train === 'mumbai'
-  for (let i = 0; i < d.length; i += 4) {
+    for (let i = 0; i < d.length; i += 4) {
     const glass = Math.max(d[i], d[i + 1], d[i + 2]) < 96
-    d[i + 1] = glass ? 14 : steel ? 105 : 80 // roughness
-    d[i + 2] = glass ? 90 : steel ? 175 : 0 // metalness
+    d[i + 1] = glass ? 14 : 105 // roughness
+    d[i + 2] = glass ? 90 : 175 // metalness
   }
   c.putImageData(img, 0, 0)
   return cv
@@ -1321,8 +1173,8 @@ interface TrainModel {
   num: string
   group: THREE.Group
   cars: Car[]
-  /** Bengaluru's trains are modelled instead of painted: their cars, for the doors and the inside view */
-  modelled: BmrclCar[]
+  /** All but Mumbai Metro's trains are modelled instead of painted: their cars, for the doors and the inside view */
+  modelled: MetroCar[]
   frontLamp: THREE.MeshStandardMaterial
   rearLamp: THREE.MeshStandardMaterial
   doorT: number
@@ -1366,7 +1218,7 @@ export class World3D {
   private env!: THREE.WebGLRenderTarget
   private frame!: FrameRenderer
   private quality: Quality
-  private bmrcl: BmrclFactory | null = null
+  private metro: MetroFactory | null = null
   private indoorMats = new Set<THREE.MeshStandardMaterial>()
   private glossMaps = new Map<Nose, THREE.Texture>()
   /** The line's underground stretches (line metres), clipped to the built world */
@@ -1427,7 +1279,7 @@ export class World3D {
   private destKey = ''
   /** Static scenery with its extent along the line, hidden when far from the train */
   private cullables: { obj: THREE.Object3D; z0: number; z1: number; mid: THREE.Vector3; r: number; shade: { list: THREE.Object3D[]; on: boolean } }[] = []
-  private carShade = new Map<BmrclCar, { list: THREE.Object3D[]; on: boolean }>()
+  private carShade = new Map<MetroCar, { list: THREE.Object3D[]; on: boolean }>()
   private frustum = new THREE.Frustum()
   private viewProj = new THREE.Matrix4()
   private sphere = new THREE.Sphere()
@@ -1441,7 +1293,7 @@ export class World3D {
 
   // shared materials/geometries
   private M = {
-    shell: new THREE.MeshStandardMaterial({ color: CITY.train === 'emu' ? '#e8e6e0' : CITY.train === 'cmrl' ? '#cdc6b4' : '#c8cbd0', metalness: 0.45, roughness: 0.35 }), // stainless: champagne on CMRL's cars
+    shell: new THREE.MeshStandardMaterial({ color: '#c8cbd0', metalness: 0.45, roughness: 0.35 }),
     dark: new THREE.MeshStandardMaterial({ color: '#2f3237', roughness: 0.8 }),
     wheel: new THREE.MeshStandardMaterial({ color: '#1b1d20', metalness: 0.6, roughness: 0.5 }),
     glass: new THREE.MeshStandardMaterial({ color: '#0f151c', metalness: 0.7, roughness: 0.08 }),
@@ -2847,9 +2699,10 @@ export class World3D {
           [2, OEDGE + 1.6],
         ]
     if (!underground) for (const [num, px] of faces) {
-      const pn = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.95), new THREE.MeshStandardMaterial({ map: platformTex(num), side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: platformTex(num), emissiveIntensity: 0.2 }))
+      const pn = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.95), new THREE.MeshStandardMaterial({ map: platformTex(num), emissive: '#ffffff', emissiveMap: platformTex(num), emissiveIntensity: 0.2 }))
       pn.position.set(px, 4.9, -(sx - 8))
       this.root.add(pn)
+      this.addBack(pn)
       if (!AT_GRADE) this.box(0.05, 2.6, 0.05, M.post, px, 6.6, -(sx - 8), false, false)
     }
 
@@ -2881,10 +2734,11 @@ export class World3D {
     if (note) {
       const nw = Math.max(512, Math.round(note.length * 19 + 60))
       const nt = boardTex(note, { bg: '#f2c230', border: '#1b1b1f', font: '700 34px system-ui, sans-serif', w: nw })
-      const n = new THREE.Mesh(new THREE.PlaneGeometry((5 * nw) / 512, 0.95), new THREE.MeshStandardMaterial({ map: nt, side: THREE.DoubleSide }))
+      const n = new THREE.Mesh(new THREE.PlaneGeometry((5 * nw) / 512, 0.95), new THREE.MeshStandardMaterial({ map: nt }))
       n.rotation.y = Math.PI / 2
       n.position.set(EDGE_X - 1.4, 4.4, -(sx - 45))
       this.root.add(n)
+      this.addBack(n)
     }
 
     // stop mark board (faces the approaching driver)
@@ -3501,16 +3355,15 @@ export class World3D {
     const frontLamp = lampMat()
     const rearLamp = lampMat()
     const num = trainNumber(seed, LINE.id)
-    if (CITY.train === 'bmrcl') {
-      this.bmrcl ??= new BmrclFactory(this.env.texture)
-      const t = this.bmrcl.build(CARS, CAR_GAP, paint.accent, dest, num, frontLamp, rearLamp)
+    if (CITY.train !== 'mumbai') {
+      this.metro ??= new MetroFactory(this.env.texture, CITY.train === 'emu' ? (CITY.id === 'mbs' ? 'emu-mumbai' : 'emu-chennai') : CITY.train)
+      const color = MONO ? monoLivery(seed).livery : CITY.train === 'bmrcl' ? paint.accent : paint.livery
+      const t = this.metro.build(CARS, CAR_GAP, color, dest, num, frontLamp, rearLamp)
+      this.addPantographs(t.cars.map((c) => c.car))
       this.root.add(t.group)
       return { num, group: t.group, cars, modelled: t.cars, frontLamp, rearLamp, doorT: 0, setDest: t.setDest }
     }
-    const was = paint
-    if (MONO) paint = monoLivery(seed)
     const noseTex = noseTextures(dest, num)
-    paint = was
     const noseMat = new THREE.MeshStandardMaterial({ map: noseTex.map, emissive: '#ffffff', emissiveMap: noseTex.glow, emissiveIntensity: 1.3, metalness: 0.35, roughness: 0.25 })
 
     for (let k = 0; k < CARS; k++) {
@@ -3554,26 +3407,7 @@ export class World3D {
       body.castShadow = true
       car.add(body)
 
-      if (MONO) {
-        // astride the beam: skirts hang down either side of it over the guide wheels, and a black
-        // bellows rings the joint between the two coaches this body stands for
-        for (const side of [-1, 1]) {
-          for (const u of [CAR_LEN * 0.25, CAR_LEN * 0.75]) {
-            const skirt = new THREE.Mesh(new THREE.BoxGeometry(CAR_LEN / 2 - 0.9, 1.4, 0.62), M.dark)
-            skirt.position.set(u, 0.3, side * 0.9)
-            skirt.castShadow = true
-            car.add(skirt)
-          }
-          const bellows = new THREE.Mesh(new THREE.BoxGeometry(0.6, TOP - BOTTOM, 0.05), M.dark)
-          bellows.position.set(CAR_LEN / 2, (TOP + BOTTOM) / 2, side * (WIDTH / 2 + 0.01))
-          car.add(bellows)
-        }
-        const top = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.06, WIDTH - 0.1), M.dark)
-        top.position.set(CAR_LEN / 2, TOP + 0.02, 0)
-        car.add(top)
-      }
       // underframe, bogies, roof unit
-      if (!MONO) {
       const under = new THREE.Mesh(new THREE.BoxGeometry(CAR_LEN - 3, 0.25, 2.3), M.dark)
       under.position.set(CAR_LEN / 2, 0.85, 0)
       car.add(under)
@@ -3591,57 +3425,27 @@ export class World3D {
           }
         }
       }
-      }
-      if (CITY.train === 'emu') {
-        // non-AC EMU: a row of roof ventilators instead of an air-conditioning pod, and a headlight
-        // in a dome on the cab roof
-        for (let u = 2.5; u < CAR_LEN - 2; u += 2.4) {
-          const v = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.22, 10), M.shell)
-          v.position.set(u, TOP + 0.08, 0)
-          car.add(v)
-        }
-        if (nose !== 'none') {
-          const front = nose === 'front'
-          const dome = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.dark)
-          dome.position.set(front ? CAR_LEN - 0.35 : 0.35, TOP + 0.06, 0)
-          car.add(dome)
-          const hl = new THREE.Mesh(new THREE.CircleGeometry(0.15, 16), front ? frontLamp : rearLamp)
-          hl.rotation.y = front ? Math.PI / 2 : -Math.PI / 2
-          hl.position.set(front ? CAR_LEN - 0.08 : 0.08, TOP + 0.17, 0)
-          car.add(hl)
-        }
-      } else {
-        // one roof unit in the middle of the car, or one on each of the monorail's short coaches
-        for (const u of MONO ? [CAR_LEN * 0.25, CAR_LEN * 0.75] : [CAR_LEN / 2]) {
-          const ac = new THREE.Mesh(new THREE.BoxGeometry(MONO ? 3.2 : 6.5, 0.38, 1.9), M.shell)
-          ac.position.set(u, TOP + 0.3, 0)
-          ac.castShadow = true
-          car.add(ac)
-        }
-      }
-      // CMRL: a single-arm pantograph on each of the two middle cars, at their outer ends, up against the wire
-      if (overhead() && CARS > 2) {
-        if (k === 1) car.add(this.buildPantograph(CAR_LEN * 0.78, -1))
-        if (k === CARS - 2) car.add(this.buildPantograph(CAR_LEN * 0.22, 1))
-      }
+      const ac = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.38, 1.9), M.shell)
+      ac.position.set(CAR_LEN / 2, TOP + 0.3, 0)
+      ac.castShadow = true
+      car.add(ac)
 
       // cab ends: coupler and lamps (mask, windscreen and LED are painted on the nose)
       if (nose !== 'none') {
         const front = nose === 'front'
         const coupler = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.36, 0.5), M.dark)
         coupler.position.set(front ? CAR_LEN + 0.15 : -0.15, 0.72, 0)
-        if (!MONO) car.add(coupler) // the beam is where a coupler would be
+        car.add(coupler)
         const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.36), M.dark)
         head.position.set(front ? CAR_LEN + 0.5 : -0.5, 0.72, 0)
-        if (!MONO) car.add(head)
+        car.add(head)
 
         const lampMatHere = front ? frontLamp : rearLamp
-        // lamps at the lower corners: a row of round lamps in each black cluster on CMRL's trains
-        const emu = CITY.train === 'emu'
-        for (const side of emu ? [-0.9, 0.9] : [-0.78, 0.78]) {
-          const l = new THREE.Mesh(emu ? new THREE.CircleGeometry(0.08, 12) : new THREE.PlaneGeometry(0.5, 0.1), lampMatHere)
+        // lamps at the lower corners: one in each black cluster
+        for (const side of [-0.78, 0.78]) {
+          const l = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.1), lampMatHere)
           l.rotation.y = front ? Math.PI / 2 : -Math.PI / 2
-          l.position.set(front ? CAR_LEN + (emu ? 0.135 : 0.09) : emu ? -0.135 : -0.09, emu ? 1.69 : 1.6, side)
+          l.position.set(front ? CAR_LEN + 0.09 : -0.09, 1.6, side)
           car.add(l)
         }
       }
@@ -3655,8 +3459,24 @@ export class World3D {
         group.add(gw)
       }
     }
+    this.addPantographs(group.children.filter((o) => o instanceof THREE.Group))
     this.root.add(group)
     return { num, group, cars, modelled: [], frontLamp, rearLamp, doorT: 0, setDest: noseTex.setDest }
+  }
+
+  /** The other face of a hanging sign, so that it reads the right way round from behind too */
+  private addBack(sign: THREE.Mesh) {
+    const back = new THREE.Mesh(sign.geometry, sign.material)
+    back.rotation.y = Math.PI
+    back.position.z = -0.02
+    sign.add(back)
+  }
+
+  /** Where the power is overhead: a pantograph on each of the two middle cars, at their outer ends, up against the wire */
+  private addPantographs(cars: THREE.Object3D[]) {
+    if (!overhead() || cars.length < 3) return
+    cars[1].add(this.buildPantograph(CAR_LEN * 0.78, -1))
+    cars[cars.length - 2].add(this.buildPantograph(CAR_LEN * 0.22, 1))
   }
 
   /** A single-arm pantograph on a car's roof at x (car's own axes: x along, z across), its knee pointing way f */
@@ -3851,8 +3671,8 @@ export class World3D {
       }
       c.obj.visible = on
     }
-    // Bengaluru's trains, car by car: out of view, or too far off for the small parts to show
-    this.bmrcl?.cars.forEach((c) => {
+    // modelled trains, car by car: out of view, or too far off for the small parts to show
+    this.metro?.cars.forEach((c) => {
       c.car.updateWorldMatrix(true, false)
       this.sphere.radius = 14
       bend(this.sphere.center.set(CAR_LEN / 2, 2, 0).applyMatrix4(c.car.matrixWorld), this.sphere.center)
@@ -3947,7 +3767,7 @@ export class World3D {
     this.hemi.intensity = HEMI + 0.05 * k
     const day = 1 - 0.85 * k
     this.scene.environmentIntensity = SKY_LIGHT * day
-    this.bmrcl?.setDaylight(day)
+    this.metro?.setDaylight(day)
     this.traffic?.setDaylight(day)
     for (const m of this.indoorMats) m.envMapIntensity = 0.42 * day
     this.sun.intensity = SUN_INTENSITY * (1 - 0.92 * k)

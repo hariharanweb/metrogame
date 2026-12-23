@@ -871,8 +871,8 @@ const CHN_DEPOTS: Record<ChnLineId, Depot[]> = {
 // lines at ground level out of Moore Market Complex (beside Central) and Chennai Beach, and the
 // elevated MRTS down the Buckingham Canal to Velachery. All 25 kV AC, worked by EMUs.
 
-/** Southern Railway's EMU violet: the bands along every suburban train */
-export const EMU_VIOLET = '#5b2c8f'
+/** Southern Railway's EMU green, under cream: the lower half of every suburban train */
+export const EMU_GREEN = '#1f5a45'
 
 const NORTH_SHARED: Stop[] = [
   ['Tondiarpet', 'தண்டையார்பேட்டை'],
@@ -917,7 +917,7 @@ const CHS_LINES: Record<ChsLineId, LineDef> = {
       'chs-north',
       'North Line',
       'வடக்கு வழித்தடம்',
-      { accent: '#1f3fd6', livery: EMU_VIOLET, soft: '#a9b6f2', ink: '#ffffff' },
+      { accent: '#1f3fd6', livery: EMU_GREEN, soft: '#a9b6f2', ink: '#ffffff' },
       [MOORE_MARKET, BASIN_BRIDGE, ['Washermanpet', 'வண்ணாரப்பேட்டை'], ['Korukkupet', 'கொருக்குப்பேட்டை'], ...NORTH_SHARED, ['Kavaraipettai', 'கவரைப்பேட்டை'], ['Gummidipoondi', 'கும்மிடிப்பூண்டி']],
       48000,
       601,
@@ -931,7 +931,7 @@ const CHS_LINES: Record<ChsLineId, LineDef> = {
       'chs-west',
       'West Line',
       'மேற்கு வழித்தடம்',
-      { accent: '#e8512a', livery: EMU_VIOLET, soft: '#f6b9a5', ink: '#ffffff' },
+      { accent: '#e8512a', livery: EMU_GREEN, soft: '#f6b9a5', ink: '#ffffff' },
       [MOORE_MARKET, BASIN_BRIDGE, ['Vyasarpadi Jeeva', 'வியாசர்பாடி ஜீவா'], ...WEST_SHARED],
       42000,
       602,
@@ -945,7 +945,7 @@ const CHS_LINES: Record<ChsLineId, LineDef> = {
       'chs-south',
       'South Line',
       'தெற்கு வழித்தடம்',
-      { accent: '#3fae3a', livery: EMU_VIOLET, soft: '#b4e2b1', ink: '#ffffff' },
+      { accent: '#3fae3a', livery: EMU_GREEN, soft: '#b4e2b1', ink: '#ffffff' },
       [
         ['Chennai Beach', 'சென்னை கடற்கரை'],
         ['Chennai Fort', 'சென்னை கோட்டை'],
@@ -989,7 +989,7 @@ const CHS_LINES: Record<ChsLineId, LineDef> = {
       'chs-northwest',
       'North-West Line',
       'வடமேற்கு வழித்தடம்',
-      { accent: '#8a4fc2', livery: EMU_VIOLET, soft: '#d4bcec', ink: '#ffffff' },
+      { accent: '#8a4fc2', livery: EMU_GREEN, soft: '#d4bcec', ink: '#ffffff' },
       [...[...NORTH_SHARED].reverse(), ['Korukkupet', 'கொருக்குப்பேட்டை'], ['Vyasarpadi Jeeva', 'வியாசர்பாடி ஜீவா'], ...WEST_SHARED],
       68000,
       604,
@@ -1002,7 +1002,7 @@ const CHS_LINES: Record<ChsLineId, LineDef> = {
     'chs-mrts',
     'MRTS',
     'பறக்கும் ரயில் வழித்தடம்',
-    { accent: '#f2a72b', livery: EMU_VIOLET, soft: '#fbd8a0', ink: '#2a1600' },
+    { accent: '#f2a72b', livery: EMU_GREEN, soft: '#fbd8a0', ink: '#2a1600' },
     [
       ['Chennai Beach', 'சென்னை கடற்கரை'],
       ['Chennai Fort', 'சென்னை கோட்டை'],
