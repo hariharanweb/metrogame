@@ -4,7 +4,7 @@
  * Messages (people text back), Music (a small synth), Snake, Notes, Calculator and Settings.
  */
 
-import { CITY } from './game/data'
+import { CITY, words as wording } from './game/data'
 
 export interface Trip {
   line: string
@@ -277,7 +277,7 @@ export class Phone {
     this.body.className = 'ph-body ph-homescreen'
     this.body.innerHTML = `
       <div class="ph-widget" data-app="metro">
-        <small>NEXT STATION · <span class="w-line"></span></small>
+        <small>${wording('Next station').toUpperCase()} · <span class="w-line"></span></small>
         <b class="w-next"></b>
         <span class="w-eta"></span>
       </div>
@@ -335,7 +335,7 @@ export class Phone {
     const draw = () => {
       const t = this.trip()
       const at = t.here ?? t.next
-      r.querySelector('.m-cap')!.textContent = t.oos ? 'This train is' : t.here !== null ? 'Now at' : 'Next station'
+      r.querySelector('.m-cap')!.textContent = wording(t.oos ? 'This train is' : t.here !== null ? 'Now at' : 'Next station')
       r.querySelector('.m-next')!.textContent = t.oos ? 'Not in service' : t.stations[at].name
       r.querySelector('.m-local')!.textContent = t.oos ? '' : t.stations[at].local
       r.querySelector('.m-eta')!.textContent = t.here !== null ? 'Here' : t.eta === null ? '—' : t.eta > 0 ? fmtEta(t.eta) : 'Now'
@@ -728,7 +728,7 @@ class Chat {
       else if (has('food', 'eat', 'hungry')) out = 'darshini near the station after? idli vada 🤤'
       else if (has('ok', 'k', 'yes', 'sure', 'cool', 'fine')) out = pick(['👍', 'sorted', 'done'])
       else if (has('lol', 'haha', '😂')) out = '😂😂'
-      else out = pick(['haha nice', 'send a pic from the train', 'ok see you soon', 'metro >>> traffic, no?'])
+      else out = pick(['haha nice', wording('send a pic from the train'), 'ok see you soon', 'metro >>> traffic, no?'])
     }
     this.say(id, out)
   }
@@ -744,7 +744,7 @@ class Chat {
       this.departs++
       once('seat', 'amma', 'Did you get a seat? 🙂', 4000)
       if (this.departs === 3) once('movie', 'ravi', `bro reached ${t.dest} side? movie at 7, don't be late 🎬`, 2500)
-      if (this.departs === 5) once('pic', 'ravi', 'send a pic from the train 📸', 2000)
+      if (this.departs === 5) once('pic', 'ravi', wording('send a pic from the train 📸'), 2000)
     } else if (e === 'terminus') {
       this.sent.delete('reached')
       once('reached', 'amma', `Reached ${t.stations[t.here ?? t.next].name}?`, 3000)

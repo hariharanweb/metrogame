@@ -10,6 +10,8 @@ import {
   STATIONS,
   TRAIN_LEN,
   doorPositions,
+  LINE,
+  words,
   originOf,
   runTime,
   stopMark,
@@ -221,6 +223,7 @@ export function newGame(from: { station: number; dir: Dir } = { station: 0, dir:
 }
 
 export function say(g: Game, text: string, kind: MsgKind = 'info') {
+  text = words(text)
   g.msgs.push({ id: ++msgId, text, kind, age: 0 })
   if (g.msgs.length > 4) g.msgs.shift()
 }
@@ -442,7 +445,7 @@ export function update(g: Game, dt: number) {
   const base = g.oos ? BASE_SPEED_OOS : BASE_SPEED
   // speed governors: reversing creeps, and out of service the power cuts out at OOS_MAX
   const capped = (g.reverse && speed * 3.6 >= REVERSE_MAX) || (g.oos && speed * 3.6 >= OOS_MAX)
-  if (notch > 0 && !capped) wantT = ACCEL[notch - 1] * Math.min(1, base / Math.max(speed, 1))
+  if (notch > 0 && !capped) wantT = ACCEL[notch - 1] * (LINE.water ? 0.4 : 1) * Math.min(1, base / Math.max(speed, 1))
   const wantB = notch < 0 ? DECEL[-notch - 1] : 0
   const ramp = (cur: number, want: number, rate: number) => cur + Math.max(-rate * dt, Math.min(rate * dt, want - cur))
   g.tract = ramp(g.tract, wantT, notch === -4 ? JERK_EB * 2 : JERK)
@@ -460,7 +463,7 @@ export function update(g: Game, dt: number) {
   g.v = v
   g.x += v * g.dir * dt
   if (wasMoving && v === 0) g.events.push('stop')
-  if (!g.oos && !g.approachAnnounced && !g.dwell && distToStop(g) < 400) {
+  if (!g.oos && !g.approachAnnounced && !g.dwell && distToStop(g) < (LINE.water ? 7 * LINE_MAX : 400)) {
     g.approachAnnounced = true
     g.events.push('approach')
   }

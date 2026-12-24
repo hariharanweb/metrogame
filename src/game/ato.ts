@@ -1,4 +1,4 @@
-import { ALIGN_TOLERANCE } from './data'
+import { ALIGN_TOLERANCE, LINE } from './data'
 import { distToStop, leverOf, lineLimit, nextLimit, nextSignal, setBrake, setLever, toggleDoors, type Game } from './engine'
 
 // Automatic Train Operation for passenger mode: drives the train through the same controls a
@@ -60,7 +60,7 @@ export function autoDrive(g: Game, ato: Ato, dt: number) {
   const sig = nextSignal(g)
   if (sig?.red) d = Math.min(d, sig.dist - 12)
   const curve = (dist: number) => Math.sqrt(2 * PLAN_DECEL * Math.max(0, dist))
-  let vt = (lineLimit(g) - 3) / 3.6
+  let vt = (lineLimit(g) - (LINE.water ? 1 : 3)) / 3.6
   const nl = nextLimit(g)
   if (nl) vt = Math.min(vt, Math.hypot((nl.kmh - 3) / 3.6, curve(nl.dist - 5)))
   // allow for the ~1 s it takes the brake to build up
@@ -69,7 +69,7 @@ export function autoDrive(g: Game, ato: Ato, dt: number) {
   if (d <= 0.3 || v > vt + 0.15) {
     setLever(g, 'N')
     setBrake(g, true)
-  } else if (v < vt - 0.8) {
+  } else if (v < vt - (LINE.water ? 0.2 : 0.8)) {
     setBrake(g, false)
     setLever(g, vt - v > 3 ? 'S' : 'D')
   } else {

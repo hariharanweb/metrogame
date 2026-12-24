@@ -96,7 +96,7 @@ export class Sound {
   onCaption: ((line: Line | null) => void) | null = null
   private announceTimer = 0
 
-  /** Best installed voice for a language (Kannada: kn-IN, Tamil: ta-IN, Marathi: mr-IN, or a Hindi voice, which reads the same script; English: Indian English if present). */
+  /** Best installed voice for a language (Kannada: kn-IN, Tamil: ta-IN, Marathi: mr-IN, or a Hindi voice, which reads the same script; Hindi: hi-IN, Malayalam: ml-IN, Bengali: bn-IN; English: Indian English if present). */
   voiceFor(lang: Lang): SpeechSynthesisVoice | null {
     if (typeof speechSynthesis === 'undefined') return null
     const vs = speechSynthesis.getVoices()

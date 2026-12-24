@@ -15,6 +15,10 @@ import { lerp, Mesher, smooth, type Pt, type V3 } from './mesher'
  * at the flat cab end. The monorails have a long raked nose, a black band of windows and skirts that
  * hang down either side of the beam; each 22 m body stands for two short coaches.
  *
+ * Delhi's trains share Namma Metro's steel body, with a deeper band in the line's colour, no emblem, and
+ * the air conditioners moved in to make room for the pantographs. Kochi's are Alstom sets like Chennai's,
+ * in teal and without its emblem.
+ *
  * Car axes: x along the car (0 … CAR_LEN, the front cab's tip at CAR_LEN), y up from the rail, z across.
  * The platform side is z < 0. Every surface faces outwards only, so from a seat inside the body vanishes.
  */
@@ -24,7 +28,7 @@ export const TOP = 3.9
 export const WIDTH = 2.8
 
 export type Nose = 'front' | 'rear' | 'none'
-export type Style = 'bmrcl' | 'cmrl' | 'emu-chennai' | 'emu-mumbai' | 'mono'
+export type Style = 'bmrcl' | 'dmrc' | 'cmrl' | 'kmrl' | 'emu-chennai' | 'emu-mumbai' | 'mono' | 'medha'
 
 // ---------------------------------------------------------------- the body's cross-section
 
@@ -75,7 +79,7 @@ const SIDES = [-1, 1] as const
 
 // heights along the side
 /** The coloured band along the side (the monorail's has none: it is painted all over) */
-const STRIPE: Record<Style, [number, number]> = { bmrcl: [1.46, 1.65], cmrl: [1.7, 1.85], 'emu-chennai': [0.95, 1.95], 'emu-mumbai': [1.2, 1.92], mono: [1.5, 1.5] }
+const STRIPE: Record<Style, [number, number]> = { bmrcl: [1.46, 1.65], dmrc: [1.38, 1.72], cmrl: [1.7, 1.85], kmrl: [1.7, 1.85], 'emu-chennai': [0.95, 1.95], 'emu-mumbai': [1.2, 1.92], mono: [1.5, 1.5], medha: [1.52, 1.68] }
 const WIN_LO = 2.04
 const WIN_HI = 3.34
 const DOOR_LO = 1.08
@@ -779,8 +783,9 @@ function rng(seed: number) {
 }
 
 function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
-  const cmrl = style === 'cmrl'
+  const cmrl = style === 'cmrl' || style === 'kmrl' // the same Alstom body
   const mono = style === 'mono'
+  const medha = style === 'medha' // Kolkata's: silver below a red band, blue above
   const mumbai = style === 'emu-mumbai'
   const emu = style === 'emu-chennai' || mumbai
   const NOSE_LEN = mono ? MONO_NOSE : 1.25
@@ -841,7 +846,7 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
         if (glazed && my > WIN_LO && my < WIN_HI) continue
         // (some stripes stop short of the cab)
         const cab = (cmrl || mumbai) && ((nose === 'rear' && mx < 2.4) || (nose === 'front' && mx > L - 2.4))
-        sidePatch(my < STRIPE_LO || my > STRIPE_HI || cab ? p.steel : cmrl ? p.stripe : p.livery, s, xs[i], xs[i + 1], ys[j], ys[j + 1])
+        sidePatch(my < STRIPE_LO || my > STRIPE_HI || cab ? (medha && my > STRIPE_HI ? p.livery : p.steel) : cmrl || medha ? p.stripe : p.livery, s, xs[i], xs[i + 1], ys[j], ys[j + 1])
       }
     }
     // ---- glazing: a black band set just inside the skin, the glass a little deeper ----
@@ -884,7 +889,7 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
           () => [0, 0, s],
         )
         // the opening light along the top of a saloon window
-        if (style === 'bmrcl' && u1 - u0 > 0.9) sidePatch(p.black, s, u0, u1, y1 - 0.37, y1 - 0.33, -0.022)
+        if ((style === 'bmrcl' || style === 'dmrc' || medha) && u1 - u0 > 0.9) sidePatch(p.black, s, u0, u1, y1 - 0.37, y1 - 0.33, -0.022)
       })
       onSide(framed ? p.steel : p.black, shape, s, framed ? 0 : -0.012)
     }
@@ -928,7 +933,7 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
           const y = 3.4 + j * 0.04
           return { p: [u + s * (i / 4 - 0.5) * 0.8, y, s * (coverAt(y) + 0.09)], uv: [i / 4, j / 5], n: [0, 0.1, s * 0.995] }
         }, () => [0, 0, s])
-      p.emblem.grid(2, 3, (i, j) => {
+      if (style === 'cmrl') p.emblem.grid(2, 3, (i, j) => {
         const x = 11.1 + s * (i / 2 - 0.5) * 0.46
         const y = 1.545 + (j / 3) * 0.46
         return { p: [x, y, s * (halfWidth(y) + 0.003)], uv: [i / 2, j / 3], n: sideNormal(y, s) }
@@ -1011,8 +1016,8 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
       return { p: [x, roofY + (h + 0.03) * Math.pow(s, 0.6) * lift, z], uv: [x, z] }
     }, outward)
   }
-  // (Chennai's stand closer together, clear of the pantographs)
-  const [acs, half] = cmrl ? [[8.75, L - 8.75], 2.12] : [[6.1, L - 6.1], 2.5]
+  // (Chennai's and Delhi's stand closer together, clear of the pantographs)
+  const [acs, half] = cmrl || medha || style === 'dmrc' ? [[8.75, L - 8.75], 2.12] : [[6.1, L - 6.1], 2.5]
   if (mono) for (const c of [5.6, L - 5.6]) cowl(c - 2.1, c + 2.1, 0.8, 0.13, p.roof)
   if (emu) // ventilators all along, but for where the pantographs stand
     for (let c = 2.3; c < L - 2; c += 1.45) if (Math.abs(c - 4.84) > 1.5 && Math.abs(c - (L - 4.84)) > 1.5) cowl(c - 0.36, c + 0.36, 0.3, 0.12, p.roof)
@@ -1144,7 +1149,7 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
 
   if (nose !== 'none') {
     if (emu) buildEmuNose(p, inside, nose === 'front', mumbai)
-    else (mono ? buildMonoNose : cmrl ? buildCmrlNose : buildNose)(p, inside, nose === 'front')
+    else (mono ? buildMonoNose : cmrl ? buildCmrlNose : buildNose)(style === 'kmrl' ? { ...p, emblem: new Mesher() } : p, inside, nose === 'front')
   }
 
   // ---- door leaves: slabs hung just outside the skin. The far side's never open, so they join the body ----
@@ -1166,7 +1171,7 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
       sidePatch(q.steel, s, a, b, WIN_HI, y1, OUT)
     } else {
       if (STRIPE_LO > y0) sidePatch(q.steel, s, a, b, y0, STRIPE_LO, OUT)
-      sidePatch(cmrl ? q.stripe : q.livery, s, a, b, Math.max(y0, STRIPE_LO), STRIPE_HI, OUT)
+      sidePatch(cmrl || medha ? q.stripe : q.livery, s, a, b, Math.max(y0, STRIPE_LO), STRIPE_HI, OUT)
       face(q.steel, STRIPE_HI, y1, s)
     }
     face(q.inside, y0, y1, -s)
@@ -1331,8 +1336,12 @@ export class MetroFactory {
         const pale = color === '#62b8dc' // Mumbai's blue trains have white skirts
         return { steel: l, livery: l, stripe: l, skirt: pale ? this.paint('#eceff1') : l, led: '#ff9420', cab: '#e9ecef', side: '#f4f6f8' }
       }
+      case 'kmrl':
+        return { steel, livery: this.livery(color), stripe: this.livery('#3cc4b4'), skirt: steel, led: '#ff9420', cab: '#e9ecef', side: '#e9ecef' }
       case 'cmrl':
         return { steel, livery: this.livery(color), stripe: this.livery('#2a8df0'), skirt: steel, led: '#ff9420', cab: '#e9ecef', side: '#e9ecef' }
+      case 'medha':
+        return { steel, livery: this.livery(color), stripe: this.paint('#c8202a'), skirt: steel, led: '#ff9420', cab: '#e9ecef', side: '#23262b' }
       default:
         return { steel, livery: this.livery(color), stripe: steel, skirt: steel, led: '#ff9420', cab: '#e9ecef', side: '#23262b' }
     }
@@ -1345,7 +1354,7 @@ export class MetroFactory {
       const c = new THREE.Color(color)
       const { h } = c.getHSL({ h: 0, s: 0, l: 0 })
       if (this.style === 'mono') c.offsetHSL(0, 0.08, -0.07)
-      else if (this.style === 'cmrl') c.offsetHSL(0, 0.1, -0.05)
+      else if (this.style === 'cmrl' || this.style === 'kmrl') c.offsetHSL(0, 0.1, -0.05)
       else if (h > 0.09 && h < 0.2) c.offsetHSL(0.028, 0.1, 0.08)
       else c.offsetHSL(-0.012, 0.06, -0.13)
       m = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.06, shadowSide: THREE.DoubleSide })
@@ -1390,7 +1399,7 @@ export class MetroFactory {
         map: canvasTexture(512, 128, (c) => {
           c.clearRect(0, 0, 512, 128)
           c.fillStyle = light ? cab : side
-          c.font = `800 ${light && bmrcl ? 62 : light && this.style === 'mono' ? 58 : light && this.style !== 'cmrl' ? 100 : light ? 62 : 104}px system-ui, sans-serif`
+          c.font = `800 ${light && bmrcl ? 62 : light && this.style === 'mono' ? 58 : light && this.style !== 'cmrl' && this.style !== 'kmrl' ? 100 : light ? 62 : 104}px system-ui, sans-serif`
           c.textAlign = 'center'
           c.textBaseline = 'middle'
           c.fillText(light ? front : num, light && bmrcl ? 190 : 256, 68, 500)

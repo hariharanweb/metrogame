@@ -139,7 +139,9 @@ export class FrameRenderer {
 
   private build() {
     const depth = new THREE.DepthTexture(this.w, this.h, THREE.UnsignedIntType)
-    this.target = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, samples: 4, depthTexture: depth })
+    // smoothing edges is the dearest part of a frame; on dense screens half as many samples look the same
+    const samples = window.devicePixelRatio > 1 ? 2 : 4
+    this.target = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, samples, depthTexture: depth })
     this.composed = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, depthBuffer: false })
     // at half size, as the shading is soft anyway;
     // given only the depth, the pass works the normals out itself: no second draw of the scene

@@ -1,8 +1,8 @@
-import { CITY, STATIONS, terminusOf, type Dir, type Station } from './data'
+import { CITY, STATIONS, terminusOf, type Dir, type Station, words } from './data'
 import type { LocalLang } from './cities'
 
 // On-board announcements, as each city's metro makes them: the city's language first (Kannada
-// in Bengaluru, Tamil in Chennai, Marathi in Mumbai), then English.
+// in Bengaluru, Tamil in Chennai, Marathi in Mumbai, Hindi in Delhi, Malayalam in Kochi, Bengali in Kolkata), then English.
 
 export type Lang = LocalLang | 'en'
 export interface Line {
@@ -36,6 +36,10 @@ const spokenLocal = (st: Station) => st.local.replace(' - ', ', ')
 
 /** `station` is the stop concerned; for 'bound' it is ignored and the trip's terminus is used. */
 export function announcement(kind: AnnounceKind, station: number, dir: Dir = 1): Line[] {
+  return linesFor(kind, station, dir).map((l) => (l.lang === 'en' ? { ...l, text: words(l.text) } : l))
+}
+
+function linesFor(kind: AnnounceKind, station: number, dir: Dir): Line[] {
   const st = STATIONS[station]
   const say = CITY.say
   const lang = CITY.lang

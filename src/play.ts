@@ -1,4 +1,4 @@
-import { CITY, LINE, PLATFORM_FROM, linesOf, STATIONS, depotSites, interchanges, originOf, setLine, stopMark, terminusOf, tunnels, type Dir, type LineId } from './game/data'
+import { CITY, LINE, LINE_MAX, OOS_MAX, PLATFORM_FROM, words, linesOf, STATIONS, depotSites, interchanges, originOf, setLine, stopMark, terminusOf, tunnels, type Dir, type LineId } from './game/data'
 import {
   LEVER,
   effectiveNotch,
@@ -44,7 +44,9 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   /** Yards are only built where the line is above ground (as in World3D) */
   const inOpen = (d: (typeof depots)[number]) =>
     !tunnels().some((t) => t.from < Math.max(d.ramp, d.to) + 300 && t.to > Math.min(d.ramp, d.from) - 300)
-  const depotNote = depots.length
+  const depotNote = LINE.water
+    ? `<p class="ov-depots">🔋 ${CITY.id === 'mwm' ? 'Planned, not yet built: the first phase is due by 2029. Route lengths and boats are estimates. Top speed here 20 knots (37 km/h).' : 'Battery-electric boats for 100 passengers, built at Cochin Shipyard. Top speed 10 knots (19 km/h).'}</p>`
+    : depots.length
     ? `<p class="ov-depots">🏭 ${depots.length > 1 ? 'Depots' : 'Depot'}: ${depots.map((d) => `<b>${esc(d.name.replace(/ (Depot|Car Shed)$/, ''))}</b> (by ${esc(d.near)})`).join(' · ')}.${depots.some(inOpen) ? ' Look out for the yard beside the line.' : ''}</p>`
     : LINE.depots.length
     ? `<p class="ov-depots">🏭 Trains come from ${LINE.depots.map((d) => `<b>${esc(d.name)}</b>`).join(' and ')}, on another line.</p>`
@@ -75,9 +77,9 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
   <header class="pis">
     <div class="pis-top">
-      <div class="pis-name"><span class="pis-cap" id="hud-cap">Next station</span><b class="local" id="hud-local"></b><b id="hud-next"></b></div>
-      <div class="pis-box"><span class="pill">Source Station</span><b id="hud-src"></b></div>
-      <div class="pis-box"><span class="pill">Destination station</span><b id="hud-dest"></b></div>
+      <div class="pis-name"><span class="pis-cap" id="hud-cap">${words("Next station")}</span><b class="local" id="hud-local"></b><b id="hud-next"></b></div>
+      <div class="pis-box"><span class="pill">${words("Source Station")}</span><b id="hud-src"></b></div>
+      <div class="pis-box"><span class="pill">${words("Destination station")}</span><b id="hud-dest"></b></div>
       <div class="pis-meta"><span id="hud-clock">00:00</span><span id="hud-due"></span></div>
     </div>
     <div class="route${STATIONS.length > 8 ? ' long' : ''}${STATIONS.length > 20 ? ' xlong' : ''}${STATIONS.length > 8 && STATIONS.filter((s) => s.note).length > 5 ? ' busy' : ''}" id="hud-route">
@@ -125,7 +127,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     <div class="panel speedo-wrap"><canvas id="speedo" width="300" height="300"></canvas></div>
 
     <div class="panel screen" id="dmi">
-      <div class="row train-no"><span>TRAIN <b id="hud-trainno"></b></span></div>
+      <div class="row train-no"><span>${LINE.water ? 'BOAT' : 'TRAIN'} <b id="hud-trainno"></b></span></div>
       <div class="lbl" id="hud-stoplbl">STOP AT</div>
       <div class="big" id="hud-stopname"></div>
       <div class="dist"><span id="hud-dist">—</span></div>
@@ -291,9 +293,11 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   let W = 0
   let H = 0
   let dpr = 1
+  /** Share of the screen's full resolution the 3D view is drawn at, set by how fast this computer is */
+  let detail = 1
 
   function resize() {
-    dpr = Math.min(2, window.devicePixelRatio || 1)
+    dpr = Math.min(2, window.devicePixelRatio || 1) * detail
     W = window.innerWidth
     H = window.innerHeight
     world.resize(W, H, dpr)
@@ -306,13 +310,14 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     mode = 'start'
     overlay.hidden = false
     if (passenger) {
-      overlay.innerHTML = `
+      overlay.innerHTML = words(`
       <div class="ov-card">
         <div class="ov-badge">${esc(LINE.name)} · Passenger</div>
         <h1>Ride ${esc(CITY.brand)}</h1>
         ${linePicker}
         <p class="ov-sub">Take a seat on the ${esc(LINE.name)} from <b>${esc(STATIONS[0].name)}</b> to <b>${esc(STATIONS[terminusOf(1)].name)}</b> and back.
         The train drives itself (ATO): sit back, look out of the window and listen to the announcements.</p>
+        ${LINE.status ? `<p class="ov-depots">🚧 ${esc(LINE.status)}</p>` : ''}
         ${depotNote}
         <div class="touch-help">
           <div><b>Drag</b> to look around · <b>Pinch</b> to zoom · <b>Double-tap</b> to look ahead</div>
@@ -328,17 +333,18 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
         </div>
         <button class="primary" data-ov="start">Board the train</button>
         <a href="#/${passenger ? 'play' : 'ride'}/${line}" class="ov-link">${passenger ? 'Drive the train instead →' : 'Ride as a passenger instead →'}</a>
-      </div>`
+      </div>`)
       return
     }
-    overlay.innerHTML = `
+    overlay.innerHTML = words(`
       <div class="ov-card">
         <div class="ov-badge">${esc(LINE.name)}</div>
         <h1>${esc(CITY.brand)} Driver</h1>
         ${linePicker}
+        ${LINE.status ? `<p class="ov-depots">🚧 ${esc(LINE.status)}</p>` : ''}
         ${depotNote}
         <p class="ov-sub">Take the train from <b>${esc(STATIONS[0].name)}</b> to <b>${esc(STATIONS[terminusOf(1)].name)}</b>, change ends and drive it back.
-        Stop on the mark at every platform, keep under the speed limits, obey signals and stay on schedule.</p>
+        ${LINE.water ? 'Come alongside on the mark at every terminal, keep to ${LINE_MAX} km/h and stay on schedule.' : 'Stop on the mark at every platform, keep under the speed limits, obey signals and stay on schedule.'}</p>
         <div class="touch-help">
           <div><b>Hold BRAKE</b> to brake · <b>▲ / ▼ Knob</b> or turn the dial: N → D (drive) → S (speed)</div>
           <div><b>Doors</b> at the stop mark · <b>EB</b> emergency brake · <b>Rev</b> to back up when stopped</div>
@@ -352,7 +358,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
           <div><kbd>Space</kbd> Open / close doors</div>
           <div><kbd>E</kbd> Emergency brake</div>
           <div><kbd>R</kbd> Knob to R / back to N (when stopped)</div>
-          <div><kbd>O</kbd> Out of service: no stops, no points, up to 150 km/h</div>
+          <div><kbd>O</kbd> Out of service: no stops, no points, up to ${OOS_MAX} km/h</div>
           <div><kbd>C</kbd> Change camera</div>
           <div><kbd>A</kbd><kbd>D</kbd> Rotate view (hold) · <kbd>F</kbd> face forward</div>
           <div><b>Drag</b> to look around / orbit the train · <b>Scroll</b> to zoom · <b>Double-click</b> to reset</div>
@@ -363,20 +369,20 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
         <p class="ov-tip">You're in the driver's seat — ${touch ? 'drag' : 'hold <b>A</b>/<b>D</b> or drag'} to rotate the view. Tip: watch the <b>STOP AT</b> distance and hold <b>BRAKE</b> when the BRAKE lamp lights up.</p>
         <button class="primary" data-ov="start">Start driving</button>
         <a href="#/${passenger ? 'play' : 'ride'}/${line}" class="ov-link">${passenger ? 'Drive the train instead →' : 'Ride as a passenger instead →'}</a>
-      </div>`
+      </div>`)
   }
 
   function showPause() {
     mode = 'paused'
     overlay.hidden = false
-    overlay.innerHTML = `
+    overlay.innerHTML = words(`
       <div class="ov-card">
         <h1>Paused</h1>
         <button class="primary" data-ov="resume">Resume</button>
         <button class="secondary" data-ov="restart">${passenger ? 'Start the journey again' : 'Restart run'}</button>
         <button class="secondary" data-ov="graphics">${graphicsLabel()}</button>
         <a href="#/${passenger ? 'play' : 'ride'}/${line}" class="ov-link">${passenger ? 'Drive the train instead →' : 'Ride as a passenger instead →'}</a>
-      </div>`
+      </div>`)
   }
 
   /** Trip summary at a terminus. The game carries on: the train changes ends and runs back. */
@@ -387,7 +393,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     const back = STATIONS[originOf(g.dir)].name
     if (passenger) {
       overlay.hidden = false
-      overlay.innerHTML = `
+      overlay.innerHTML = words(`
       <div class="ov-card">
         <div class="ov-badge">Arrived at ${esc(here)}</div>
         <h1>${CITY.text.thankYou} · Thank you</h1>
@@ -395,7 +401,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
         <button class="primary" data-ov="resume">Stay on board · ride back to ${esc(back)}</button>
         <button class="secondary" data-ov="restart">Ride again from the start</button>
         <a href="#/${passenger ? 'play' : 'ride'}/${line}" class="ov-link">${passenger ? 'Drive the train instead →' : 'Ride as a passenger instead →'}</a>
-      </div>`
+      </div>`)
       return
     }
     const max = (STATIONS.length - 1) * 400
@@ -409,7 +415,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
       })
       .join('')
     overlay.hidden = false
-    overlay.innerHTML = `
+    overlay.innerHTML = words(`
       <div class="ov-card wide">
         <div class="ov-badge">Trip ${g.trip} · arrived at ${esc(here)}</div>
         <div class="stars">${'★'.repeat(stars)}<span>${'★'.repeat(3 - stars)}</span></div>
@@ -419,7 +425,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
         <button class="primary" data-ov="resume">Change ends · drive back to ${esc(back)}</button>
         <button class="secondary" data-ov="restart">Restart from ${esc(STATIONS[0].name)}</button>
         <a href="#/${passenger ? 'play' : 'ride'}/${line}" class="ov-link">${passenger ? 'Drive the train instead →' : 'Ride as a passenger instead →'}</a>
-      </div>`
+      </div>`)
   }
 
   function start() {
@@ -460,7 +466,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     const dirs = ([1, -1] as Dir[]).filter((d) => (d > 0 ? i < STATIONS.length - 1 : i > 0))
     const xfers = interchanges(i)
     overlay.hidden = false
-    overlay.innerHTML = `
+    overlay.innerHTML = words(`
       <div class="ov-card">
         <div class="ov-badge">Got off at ${esc(here)}</div>
         <h1>${CITY.text.thankYou} · Thank you</h1>
@@ -484,7 +490,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
         <button class="secondary" data-ov="resume">Stay on this train</button>
         <button class="secondary" data-ov="restart">Ride again from ${esc(STATIONS[0].name)}</button>
         <a href="#/${passenger ? 'play' : 'ride'}/${line}" class="ov-link">${passenger ? 'Drive the train instead →' : 'Ride as a passenger instead →'}</a>
-      </div>`
+      </div>`)
   }
 
   /** Wait on the platform for the next train in direction d and board it */
@@ -605,17 +611,49 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   let fpsT = 0
   let fpsLast = performance.now()
   let slowT = 0
+  let smoothT = 0
+  /** Finest detail worth trying: lowered when going back up to it turned out too slow */
+  let detailMax = 1
+  let raisedAt = -Infinity
+  /** Draws fewer pixels while frames are slow, and more again once they have been smooth for a while */
+  function adaptDetail(fps: number): boolean {
+    const full = Math.min(2, window.devicePixelRatio || 1)
+    // never below one pixel per point, or three quarters of one on low graphics
+    const least = Math.min(1, (graphics === 'high' ? 1 : 0.75) / full)
+    const now = performance.now()
+    let next = detail
+    if (fps < 45) {
+      smoothT = 0
+      if (now - raisedAt < 5000) detailMax = Math.max(least, detail * 0.85)
+      next = Math.max(least, detail * (fps < 25 ? 0.7 : 0.85))
+    } else if (fps > 56) {
+      smoothT += fpsT
+      if (smoothT > 6000) {
+        smoothT = 0
+        next = Math.min(detailMax, detail / 0.85)
+        if (next > detail) raisedAt = now
+      }
+    } else smoothT = 0
+    if (Math.abs(next - detail) < 0.01) return false
+    const down = next < detail
+    detail = next
+    resize()
+    return down
+  }
   function tickFps(now: number) {
     fpsFrames++
     fpsT = now - fpsLast
     if (fpsT < 500) return
     const fps = (fpsFrames * 1000) / fpsT
-    // too slow for about four seconds of driving, and nobody has chosen: drop to low graphics
-    if (graphics === 'high' && prefs.graphics === null && mode === 'running' && fpsT < 1500) {
+    const coarser = fpsT < 1500 ? adaptDetail(fps) : false
+    // still too slow at the coarsest detail, and nobody has chosen: drop to low graphics
+    if (!coarser && graphics === 'high' && prefs.graphics === null && fpsT < 1500) {
       slowT = fps < 28 ? slowT + fpsT : 0
-      if (slowT > 4000) {
+      if (slowT > 1200) {
         setGraphics('low')
         prefs.graphics = 'low'
+        const button = overlay.querySelector('[data-ov="graphics"]')
+        if (button) button.textContent = graphicsLabel()
         say(g, 'Graphics set to low to keep things smooth (change it in Pause)', 'info')
       }
     }
@@ -833,11 +871,11 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
     const shown = g.dwell ? STATIONS[g.dwell.station] : st
     if (g.oos) {
-      text(el.cap, 'This train is')
+      text(el.cap, words('This train is'))
       text(el.local, CITY.text.outOfService)
       text(el.next, 'Out of service')
     } else {
-      text(el.cap, g.dwell ? 'This station' : 'Next station')
+      text(el.cap, words(g.dwell ? 'This station' : 'Next station'))
       text(el.local, shown.local)
       text(el.next, shown.name)
     }
@@ -896,7 +934,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     if (g.oos) {
       /* shown above */
     } else if (g.dwell) {
-      text(el.dist, 'AT PLATFORM')
+      text(el.dist, LINE.water ? 'AT JETTY' : 'AT PLATFORM')
       el.bar.style.width = '100%'
     } else {
       text(el.dist, dist >= 0 ? `${dist < 30 ? dist.toFixed(1) : Math.round(dist)} m` : `OVERSHOT ${(-dist).toFixed(1)} m`)
@@ -966,10 +1004,14 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     text(prompt, passenger ? '' : promptText(speed))
     prompt.hidden = !prompt.textContent
 
-    drawSpeedo(sctx, speed, lim, g.overspeed, g.oos ? 160 : 90)
+    drawSpeedo(sctx, speed, lim, g.overspeed, LINE.water ? (g.oos ? OOS_MAX + 5 : LINE_MAX + 6) : g.oos ? 160 : 90)
   }
 
   function promptText(speed: number): string {
+    return words(promptFor(speed))
+  }
+
+  function promptFor(speed: number): string {
     if (mode !== 'running') return ''
     if (g.atp) return `${g.atp} — emergency stop`
     if (g.dwell?.done && g.dwell.station === terminusOf(g.dir) && g.doors !== 'closed')
@@ -1013,6 +1055,8 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
       update(g, dt)
       // passing the junction where a depot's ramp leaves the line
       for (const d of depots) if (inOpen(d) && (wasX - d.ramp) * (g.x - d.ramp) < 0) say(g, `Passing ${d.name} · ${d.local}`, 'info')
+      const R = LINE.river
+      if (R && wasX !== g.x && [R.from, R.to].some((b) => (wasX - b) * (g.x - b) < 0) && g.x > R.from === g.x < R.to) say(g, `Under ${R.name} · ${R.local}`, 'info')
       handleEvents(g.events)
       g.events.length = 0
       if (g.overspeed) {
@@ -1108,7 +1152,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
       <div class="ov-card">
         <div class="ov-badge">Interchange · ${esc(here)}</div>
         <h1>Change lines</h1>
-        <p class="ov-sub">${passenger ? 'Walk across' : 'Hand this train over and walk across'} to the other line's platform at <b>${esc(here)}</b>. Which train do you want to take?</p>
+        <p class="ov-sub">${passenger ? 'Walk across' : `Hand this ${LINE.water ? 'boat' : 'train'} over and walk across`} to the other line's platform at <b>${esc(here)}</b>. Which ${LINE.water || opts.some((o) => o.line.water) ? 'service' : 'train'} do you want to take?</p>
         <div class="xfer-opts">${opts
           .map(({ line: l, station: j }) => {
             const dirs = ([1, -1] as Dir[]).filter((d) => (d > 0 ? j < l.stations.length - 1 : j > 0))

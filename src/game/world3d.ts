@@ -1,28 +1,30 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeStatic, meshesUnder } from './merge'
 import { distToStop, effectiveNotch, leverOf, type Game, type Person } from './engine'
 import { bend, installTrackBend, trackAngle } from './track'
 import { bakeEnvironment, FrameRenderer, HAZE, SUN_COLOR, SUN_DIR, SUN_INTENSITY, SKY_LIGHT, type Quality } from './light'
 import { MetroFactory, BOTTOM, TOP, WIDTH, type MetroCar, type Nose } from './metro'
 import { Traffic } from './traffic'
+import { BOAT_EYE, BOAT_X, BoatFactory, buildCabin, buildShores, gatewayOfIndia, shoreX, Water, WATER_OTHER_X, WATER_Y } from './water'
 import { buildFigure, dress, HIP_Y, NOMINAL_HEIGHT, poseHoldRail, poseSit, poseUpright, randomLook, setOpacity, type Figure, type Look } from './people'
-import { CITY, CARS, CAR_GAP, CAR_LEN, DOOR_OFFSETS, depotSites, doorPositions, LIMIT_ZONES, LINE_MAX, PLATFORM_FROM, PLATFORM_TO, STATIONS, LINE, LINES, terminusOf, tunnels, type DepotSite, type Dir, type Line } from './data'
+import { CITY, CARS, CAR_GAP, CAR_LEN, DOOR_OFFSETS, depotSites, doorPositions, LIMIT_ZONES, LINE_MAX, PLATFORM_FROM, PLATFORM_TO, STATIONS, LINE, LINES, words, terminusOf, tunnels, type DepotSite, type Dir, type Line } from './data'
 
 // World axes: x = sideways (platforms on the left, x < 0), y = up (rail top = 0), z = -distance along the line.
 // Everything is modelled straight; ./track bends it onto the curving line when drawn.
 
 const BEVEL = 0.12
 const EDGE_X = -1.65 // our platform edge
-const OTHER_X = 4.2 // second track centre
+let OTHER_X = 4.2 // second track centre (a boat's channel is further off)
 /** Third rail: this far from a track's centre, on the side towards the other track */
 const THIRD_RAIL = 1.45
 /** Overhead line (CMRL's 25 kV AC): the contact wire's height over the rail, and the catenary's messenger wire above it */
 const WIRE_Y = 4.95
 const MESSENGER_Y = 6.05
-/** Chennai's and Mumbai's trains take power from an overhead wire through a pantograph; Bengaluru's from a third rail */
-const overhead = () => CITY.train !== 'bmrcl' && CITY.train !== 'mono'
+/** Chennai's, Mumbai's and Delhi's trains take power from an overhead wire through a pantograph; Bengaluru's, Kochi's, Gurugram's and Kolkata's from a third rail */
+const overhead = () => CITY.train !== 'boat' && CITY.train !== 'bmrcl' && CITY.train !== 'kmrl' && CITY.train !== 'rmg' && CITY.train !== 'kolkata' && CITY.train !== 'mono'
 /** Third track at the terminus, on the far side of the island platform */
-const THIRD_X = OTHER_X + 1.65 + 6.3 + 1.65
+const THIRD_X = 4.2 + 1.65 + 6.3 + 1.65
 /** Where the third track leaves the terminus and where it has merged into the other track (m) */
 const TURNOUT_FROM = 20
 const TURNOUT_TO = 200
@@ -38,6 +40,8 @@ let GROUND_Y = VIADUCT_GROUND
 let AT_GRADE = false
 /** Is the line a straddle-beam monorail (no deck, no rails)? */
 let MONO = false
+/** Is it a ferry route: boats, water and shores in place of trains, track and streets? */
+let WATER = false
 /** The monorail's guide beam: concrete, its top just under the coach floor, the trains' skirts hanging either side */
 const BEAM_W = 0.9
 const BEAM_H = 1.6
@@ -153,7 +157,7 @@ const UP = new THREE.Vector3(0, 1, 0)
 const CROSS_PLAT = PLATFORM_TO - PLATFORM_FROM + 10
 /** Passenger's eye: standing in the aisle of a middle car, a little off-centre (trains differ in length by city) */
 const saloonCar = () => Math.floor((CARS - 1) / 2)
-const saloonEye = () => new THREE.Vector3(0.35, 2.75, saloonCar() * (CAR_LEN + CAR_GAP) + 8)
+const saloonEye = () => WATER ? BOAT_EYE : new THREE.Vector3(0.35, 2.75, saloonCar() * (CAR_LEN + CAR_GAP) + 8)
 
 /** The shadow map covers this far either side of the train (m) */
 const SHADOW_R = 70
@@ -1219,6 +1223,10 @@ export class World3D {
   private frame!: FrameRenderer
   private quality: Quality
   private metro: MetroFactory | null = null
+  private boats: BoatFactory | null = null
+  /** The boats' wakes, ours first: they show with speed */
+  private wakes: THREE.MeshBasicMaterial[] = []
+  private water: Water | null = null
   private indoorMats = new Set<THREE.MeshStandardMaterial>()
   private glossMaps = new Map<Nose, THREE.Texture>()
   /** The line's underground stretches (line metres), clipped to the built world */
@@ -1363,9 +1371,11 @@ export class World3D {
     this.limitFn = limitAt
     installTrackBend()
     paint = LINE
-    AT_GRADE = !!LINE.atGrade
+    WATER = !!LINE.water
+    OTHER_X = WATER ? WATER_OTHER_X : 4.2
+    AT_GRADE = !!LINE.atGrade || WATER
     MONO = !!LINE.mono
-    GROUND_Y = AT_GRADE ? AT_GRADE_GROUND : VIADUCT_GROUND
+    GROUND_Y = WATER ? WATER_Y : AT_GRADE ? AT_GRADE_GROUND : VIADUCT_GROUND
     // the Pink and Yellow Lines meet at Jayadeva Hospital: the other line crosses just past our platform
     const meet = STATIONS.find((s) => s.name === 'Jayadeva Hospital')
     const otherLine = Object.values(LINES).find((l) => l.id !== LINE.id && l.stations.some((s) => s.name === 'Jayadeva Hospital'))
@@ -1404,11 +1414,13 @@ export class World3D {
     STATIONS.forEach((st) => this.buildStation(st.x, st.name, st.local, st.note, st.platforms ?? 2, !!st.underground))
     this.buildSigns()
     this.buildCrossing()
+    this.joinScenery()
     this.splitLong()
     this.collectCullables()
     this.train = this.buildTrain(opts.seed ?? 1, STATIONS[STATIONS.length - 1].local) // the seed picks the train number
     this.scene.add(this.train.group) // ours is outside root: it never turns round
     this.cab = this.buildCab(this.train.group)
+    if (WATER) this.cab.position.x = BOAT_X // the wheelhouse is amidships
     // headlight beam lighting the track ahead (only on our train)
     const beam = new THREE.SpotLight('#fff6dc', 60, 140, 0.32, 0.5, 1.2)
     beam.position.set(0, 1.6, -0.4)
@@ -1428,6 +1440,10 @@ export class World3D {
             this.indoorMats.add(m)
           }
       })
+    // the cab's fittings are hundreds of small pieces: join all but those that move
+    const moving = new Set<THREE.Object3D>([this.lever, this.wiper, ...this.gaugeNeedles])
+    if (this.coDriver) moving.add(this.coDriver.root)
+    mergeStatic(this.cab, meshesUnder(this.cab, moving))
     this.other = this.buildTrain(99, STATIONS[0].local)
     this.other.group.rotation.y = Math.PI
     this.other.group.position.x = OTHER_X
@@ -1525,6 +1541,7 @@ export class World3D {
     this.sun.shadow.mapSize.set(n, n)
     this.sun.shadow.map?.dispose()
     this.sun.shadow.map = null
+    this.shadowTurn = false // the new map is filled on the next frame
   }
 
   /** 'high': contact shading and sharper shadows. 'low': for phones and slow graphics */
@@ -1547,6 +1564,11 @@ export class World3D {
   }
 
   private buildGround() {
+    if (WATER) {
+      this.water = new Water(LINE_LEN, LINE_MIDZ)
+      this.add(this.water.mesh, false, true)
+      return
+    }
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, LINE_LEN + 3000, 8, Math.round((LINE_LEN + 3000) / 60)), new THREE.MeshStandardMaterial({ color: '#bda782', roughness: 1 }))
     ground.rotation.x = -Math.PI / 2
     ground.position.set(0, GROUND_Y, LINE_MIDZ)
@@ -1619,6 +1641,7 @@ export class World3D {
     const earth = new THREE.MeshStandardMaterial({ color: '#b39e78', roughness: 1 })
     const wall = new THREE.MeshStandardMaterial({ color: '#8d8a84', roughness: 0.95 })
     const lampMat = new THREE.MeshStandardMaterial({ color: '#fff4d8', emissive: '#ffe6b0', emissiveIntensity: 1.4 })
+    const riverMat = new THREE.MeshStandardMaterial({ color: '#2a62ff', emissive: '#1f5cff', emissiveIntensity: 2.2 })
     // walls stop where an underground station box takes over
     const halls = STATIONS.filter((st) => st.underground).map((st) => [st.x + PLATFORM_FROM - 4, st.x + PLATFORM_TO + 4] as const)
     const m = new THREE.Matrix4()
@@ -1687,9 +1710,13 @@ export class World3D {
           this.box(x1 - x0, TUN_TOP + 2.6, r1 - r0, wall, (x0 + x1) / 2, (TUN_TOP - 2.6) / 2, -(r0 + r1) / 2, false, false)
         for (let s = r0 + 6; s < r1; s += 14) for (const wx of [DECK_L - 0.05, DECK_R + 0.05]) lamps.push([wx, s])
       }
-      if (lamps.length) {
-        const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.18, 1.4), lampMat, lamps.length)
-        lamps.forEach(([x, s], i) => im.setMatrixAt(i, m.makeTranslation(x, 4.6, -s)))
+      // under a river the lamps are blue
+      const R = LINE.river
+      const wet = R ? lamps.filter(([, s]) => s > R.from && s < R.to) : []
+      for (const [set, mat] of [[lamps.filter((l) => !wet.includes(l)), lampMat], [wet, riverMat]] as const) {
+        if (!set.length) continue
+        const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, mat === riverMat ? 0.5 : 0.18, mat === riverMat ? 9 : 1.4), mat, set.length)
+        set.forEach(([x, s], i) => im.setMatrixAt(i, m.makeTranslation(x, 4.6, -s)))
         this.add(im)
       }
       // portal: a concrete headwall round the mouth, the line's colour along its top
@@ -1759,6 +1786,7 @@ export class World3D {
   }
 
   private buildViaduct() {
+    if (WATER) return
     if (MONO) return this.buildBeams()
     const M = this.M
     if (AT_GRADE) {
@@ -1901,6 +1929,17 @@ export class World3D {
   }
 
   private buildCity() {
+    if (WATER) {
+      const nets = STATIONS.filter((s) => s.name === 'Vypin' || s.name === 'Fort Kochi').map((s) => s.x + 60)
+      for (const m of buildShores(LINE.water!, LINE_START - 500, LINE_END + 500, nets, mulberry(77), (s, pad) => !this.nearStation(s, pad))) this.root.add(m)
+      for (const st of STATIONS) if (st.name === 'Gateway of India') {
+        const s = st.x + 62
+        const arch = gatewayOfIndia()
+        arch.position.set(shoreX(-1, s, LINE.water!.width) - 22, 0.9, -s)
+        this.add(arch, true, true)
+      }
+      return
+    }
     if (AT_GRADE) return this.buildTown()
     const rnd = mulberry(42)
     const winTex = canvasTex(128, 256, (c) => {
@@ -2185,6 +2224,7 @@ export class World3D {
     const rnd = mulberry(Math.round(d.ramp))
     const group = new THREE.Group()
     this.root.add(group)
+    this.yards.push(group)
     const dir = d.ramp < d.from ? 1 : -1 // which way along the line the yard lies from the ramp
     const sIn = dir > 0 ? d.from : d.to // the end the ramp comes down to
     const sFar = dir > 0 ? d.to : d.from
@@ -2646,6 +2686,7 @@ export class World3D {
   }
 
   private buildStation(sx: number, name: string, local: string, note: string | undefined, platforms: number, underground = false) {
+    if (WATER) return this.buildTerminal(sx, name, local, note)
     const M = this.M
     const z0 = -(sx + PLATFORM_TO)
     const z1 = -(sx + PLATFORM_FROM)
@@ -2750,6 +2791,88 @@ export class World3D {
     this.box(1.6, 0.03, 0.15, new THREE.MeshStandardMaterial({ color: '#ffffff' }), EDGE_X - 0.9, 1.12, -sx, false, false)
   }
 
+  /** How far our boat is lifted by the swell just now (m) */
+  private heave() {
+    return 0.05 * Math.sin(this.t * 0.9) + 0.025 * Math.sin(this.t * 1.7)
+  }
+
+  /**
+   * A Water Metro terminal: a floating pontoon under a white awning either side of the channel (one for
+   * each direction), a gangway from it to a glazed terminal on piles, and a footbridge on to the shore.
+   */
+  private buildTerminal(sx: number, name: string, local: string, note: string | undefined) {
+    const M = this.M
+    const len = PLATFORM_TO - PLATFORM_FROM
+    const zc = -(sx + (PLATFORM_FROM + PLATFORM_TO) / 2)
+    const teal = (this.kwmTeal ??= new THREE.MeshStandardMaterial({ color: LINE.livery, roughness: 0.5 }))
+    const white = (this.kwmWhite ??= new THREE.MeshStandardMaterial({ color: '#f1f4f4', roughness: 0.6, side: THREE.DoubleSide }))
+    const steel = (this.kwmSteel ??= new THREE.MeshStandardMaterial({ color: '#aab2b7', metalness: 0.5, roughness: 0.4 }))
+    const sign = new THREE.MeshStandardMaterial({ map: bilingualTex(local, name), roughness: 0.6, emissive: '#ffffff', emissiveMap: bilingualTex(local, name), emissiveIntensity: 0.25 })
+    const signW = Math.max(6, Math.min(11, name.length * 0.35 + 3))
+    this.buildEdge(sx, EDGE_X, 1, false)
+    this.buildEdge(sx, OTHER_X + 1.65, -1, false)
+    for (const side of [-1, 1] as const) {
+      // u: metres back from the jetty's edge
+      const X = (u: number) => (side < 0 ? EDGE_X - u : OTHER_X + 1.65 + u)
+      const b = (w: number, h: number, d: number, m: THREE.Material, u: number, y: number, z: number, cast = false) => this.box(w, h, d, m, X(u), y, z, cast, true)
+      // pontoon: a concrete float with a teal rubbing strip, posts and awning
+      b(6.4, 1.9, len + 2, M.platform, 3.2, 0.15, zc, true)
+      b(0.12, 0.35, len + 2, teal, 0, 0.75, zc)
+      for (let z = zc - len / 2 + 2; z <= zc + len / 2 - 1; z += 9) {
+        b(0.18, 3.2, 0.18, steel, 5.4, 2.7, z, true)
+        b(5.2, 0.12, 0.12, steel, 3, 4.24, z)
+      }
+      const awning = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, len, 14, 1, true, -0.36, 0.72), white)
+      awning.rotation.x = -Math.PI / 2
+      awning.position.set(X(3), -4.2, zc)
+      this.add(awning, true, false)
+      for (const z of [zc - len / 2 - 0.9, zc + len / 2 + 0.9]) b(6.2, 0.06, 0.06, steel, 3.2, 2.05, z)
+      for (const [z0, z1] of [[zc - len / 2 - 0.9, zc - 2], [zc + 2, zc + len / 2 + 0.9]]) for (const y of [1.6, 2.05]) b(0.06, 0.06, z1 - z0, steel, 6.3, y, (z0 + z1) / 2)
+      // gangway, terminal and footbridge
+      b(8.6, 0.2, 3.4, steel, 10.4, 1.02, zc)
+      for (const dz of [-1.6, 1.6]) b(8.6, 0.06, 0.06, steel, 10.4, 2.05, zc + dz)
+      for (const u of [16, 27]) for (const dz of [-10, -3.4, 3.4, 10]) b(0.7, 3, 0.7, M.concrete, u, -0.7, zc + dz)
+      b(14, 0.4, 24, M.concrete, 21.5, 0.9, zc, true)
+      b(11, 3.4, 21, M.glassWall, 21.5, 2.8, zc)
+      for (const u of [16.1, 26.9]) for (const dz of [-10.4, -5.2, 5.2, 10.4]) b(0.3, 3.5, 0.3, white, u, 2.8, zc + dz, true)
+      b(14.5, 0.9, 25, white, 21.5, 4.95, zc, true)
+      b(14.7, 0.22, 25.2, teal, 21.5, 4.62, zc)
+      b(8, 0.8, 14, white, 22.5, 5.8, zc, true)
+      const shore = Math.abs(shoreX(side, -zc, LINE.water!.width) - X(0))
+      b(shore - 26, 0.3, 4, M.concrete, (shore + 30) / 2, 0.95, zc)
+      for (let u = 36; u < shore; u += 12) b(0.6, 2.6, 3, M.concrete, u, -0.4, zc)
+      for (const dz of [-1.9, 1.9]) b(shore - 28, 0.06, 0.06, steel, (shore + 28) / 2, 2.05, zc + dz)
+      // names: on the terminal, facing the water, and hanging over the pontoon
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(signW * 1.3, 2.1), sign)
+      board.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2
+      board.position.set(X(14.1), 5.9, zc)
+      this.root.add(board)
+      for (const dz of [-6, 9]) {
+        const hang = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.75), sign)
+        hang.position.set(X(3.4), 3.8, zc + dz)
+        this.root.add(hang)
+        this.addBack(hang)
+      }
+      if (note) {
+        const nw = Math.max(512, Math.round(note.length * 19 + 60))
+        const n = new THREE.Mesh(new THREE.PlaneGeometry((3.4 * nw) / 512, 0.65), new THREE.MeshStandardMaterial({ map: boardTex(note, { bg: '#f2c230', border: '#1b1b1f', font: '700 34px system-ui, sans-serif', w: nw }) }))
+        n.rotation.y = board.rotation.y
+        n.position.set(X(6), 3.3, zc - 9)
+        this.root.add(n)
+        this.addBack(n)
+      }
+    }
+    // where to stop
+    const stop = boardTex('STOP', { bg: LINE.accent, border: '#ffffff', fg: '#ffffff', font: '800 52px system-ui, sans-serif', w: 256, h: 128 })
+    this.box(0.08, 2.4, 0.08, M.post, EDGE_X - 0.5, 2.3, -sx, false, false)
+    const sb = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.55), new THREE.MeshStandardMaterial({ map: stop, emissive: '#ffffff', emissiveMap: stop, emissiveIntensity: 0.35 }))
+    sb.position.set(EDGE_X - 0.5, 3.4, -sx + 0.05)
+    this.root.add(sb)
+  }
+  private kwmSteel: THREE.MeshStandardMaterial | null = null
+  private kwmTeal: THREE.MeshStandardMaterial | null = null
+  private kwmWhite: THREE.MeshStandardMaterial | null = null
+
   /**
    * A platform's edge, as painted on the real ones: the yellow edge band with "mind the gap" in red
    * in the local language, a lime boarding mark at each door of a stopped train, a yellow line to stand behind and,
@@ -2786,7 +2909,7 @@ export class World3D {
     doors.forEach((d, i) => marks.setMatrixAt(i, m.makeTranslation(edge + back * 0.95, 1.112, -d)))
     this.add(marks, false, true)
     // stickers on the third rail cover, facing the platform
-    if (overhead() || MONO) return
+    if (overhead() || MONO || WATER) return
     if (!this.dangerMat) this.dangerMat = new THREE.MeshStandardMaterial({ map: dangerTex(), roughness: 0.6 })
     const rx = side > 0 ? THIRD_RAIL - 0.087 : OTHER_X - THIRD_RAIL + 0.087
     const n = Math.floor(len / 8)
@@ -3355,9 +3478,16 @@ export class World3D {
     const frontLamp = lampMat()
     const rearLamp = lampMat()
     const num = trainNumber(seed, LINE.id)
+    if (CITY.train === 'boat') {
+      this.boats ??= new BoatFactory(this.env.texture)
+      const t = this.boats.build(paint.livery, dest, num, frontLamp, rearLamp)
+      this.wakes.push(t.wake)
+      this.root.add(t.group)
+      return { num, group: t.group, cars, modelled: t.cars, frontLamp, rearLamp, doorT: 0, setDest: t.setDest }
+    }
     if (CITY.train !== 'mumbai') {
-      this.metro ??= new MetroFactory(this.env.texture, CITY.train === 'emu' ? (CITY.id === 'mbs' ? 'emu-mumbai' : 'emu-chennai') : CITY.train)
-      const color = MONO ? monoLivery(seed).livery : CITY.train === 'bmrcl' ? paint.accent : paint.livery
+      this.metro ??= new MetroFactory(this.env.texture, CITY.train === 'emu' ? (CITY.id === 'mbs' ? 'emu-mumbai' : 'emu-chennai') : CITY.train === 'rmg' ? 'dmrc' : CITY.train === 'kolkata' ? (LINE.id === 'kk-green' ? 'dmrc' : 'medha') : CITY.train)
+      const color = MONO ? monoLivery(seed).livery : CITY.train === 'bmrcl' || CITY.train === 'dmrc' ? paint.accent : paint.livery
       const t = this.metro.build(CARS, CAR_GAP, color, dest, num, frontLamp, rearLamp)
       this.addPantographs(t.cars.map((c) => c.car))
       this.root.add(t.group)
@@ -3625,6 +3755,33 @@ export class World3D {
     }
   }
 
+  /** Joins the small still pieces along the line, stretch by stretch, and those of each depot's yard */
+  private joinScenery() {
+    const box = new THREE.Box3()
+    const size = new THREE.Vector3()
+    const short = this.root.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh && box.setFromObject(o).getSize(size).z < 60)
+    mergeStatic(this.root, short, 120)
+    // parked trains are hidden and simplified car by car, so they stay as they are
+    const cars = new Set<THREE.Object3D>(this.metro?.cars.map((c) => c.car))
+    for (const yard of this.yards) mergeStatic(yard, meshesUnder(yard, cars), 120)
+  }
+
+  /**
+   * Scenery never moves, except all together when the line is turned round, so its matrices are
+   * worked out only then instead of on every frame.
+   */
+  private freeze(obj: THREE.Object3D) {
+    const update = obj.updateMatrixWorld.bind(obj)
+    let done = -1
+    obj.updateMatrixWorld = () => {
+      if (done === this.turns) return
+      done = this.turns
+      update(true)
+    }
+  }
+  private turns = 0
+  private yards: THREE.Group[] = []
+
   /** The meshes under an object that cast shadows, to switch off while it is outside the shadow map */
   private castersOf(o: THREE.Object3D) {
     const list: THREE.Object3D[] = []
@@ -3640,6 +3797,7 @@ export class World3D {
       if (box.isEmpty() || !Number.isFinite(box.min.z) || box.max.z - box.min.z > 3000) continue
       const size = box.getSize(new THREE.Vector3())
       this.cullables.push({ obj, z0: box.min.z, z1: box.max.z, mid: box.getCenter(new THREE.Vector3()), r: (size.length() / 2) * 1.1 + 2, shade: this.castersOf(obj) })
+      this.freeze(obj)
     }
   }
   /**
@@ -3648,7 +3806,9 @@ export class World3D {
    * near the camera always stay, as their shadows may fall into view.
    */
   private cullFar(frontZ: number) {
-    const R = 1500
+    // low graphics: a nearer haze, and nothing drawn beyond it
+    const low = this.quality === 'low'
+    const R = low ? 850 : 1500
     const cam = this.camera
     cam.updateMatrixWorld()
     this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
@@ -3672,12 +3832,12 @@ export class World3D {
       c.obj.visible = on
     }
     // modelled trains, car by car: out of view, or too far off for the small parts to show
-    this.metro?.cars.forEach((c) => {
+    ;(this.boats ?? this.metro)?.cars.forEach((c) => {
       c.car.updateWorldMatrix(true, false)
       this.sphere.radius = 14
       bend(this.sphere.center.set(CAR_LEN / 2, 2, 0).applyMatrix4(c.car.matrixWorld), this.sphere.center)
-      const on = near(14) || (this.frustum.intersectsSphere(this.sphere) && this.sphere.center.distanceTo(cam.position) < 1000)
-      const fine = this.sphere.center.distanceTo(cam.position) < 85
+      const on = near(14) || (this.frustum.intersectsSphere(this.sphere) && this.sphere.center.distanceTo(cam.position) < (low ? 500 : 1000))
+      const fine = this.sphere.center.distanceTo(cam.position) < (low ? 45 : 85)
       if (c.car.visible !== on) c.car.visible = on
       for (const o of c.fine) o.visible = fine
       if (!on) return
@@ -3698,6 +3858,7 @@ export class World3D {
     // running down, turn the line round: the down track comes to x = 0 and the far end comes first
     if (this.rootDir !== g.dir) {
       this.rootDir = g.dir
+      this.turns++
       this.root.rotation.y = g.dir > 0 ? 0 : Math.PI
       this.root.position.set(g.dir > 0 ? 0 : OTHER_X, 0, g.dir > 0 ? 0 : -STATIONS[STATIONS.length - 1].x)
     }
@@ -3712,6 +3873,13 @@ export class World3D {
 
     // our train
     this.train.group.position.z = -this.dispS(g)
+    if (WATER) {
+      this.water!.update(this.t)
+      this.train.group.position.y = this.heave()
+      this.other.group.position.y = 0.05 * Math.sin(this.t * 0.8 + 2)
+      this.wakes[0].opacity = Math.min(0.8, Math.abs(g.v) / (LINE_MAX / 4))
+      if (this.wakes[1]) this.wakes[1].opacity = 0.75
+    }
     if (Math.abs(this.train.doorT - g.doorT) > 0.001) {
       this.train.doorT = g.doorT
       for (const c of this.train.cars) {
@@ -3739,10 +3907,10 @@ export class World3D {
       this.other.group.position.x = d > 0 ? OTHER_X : 0
       this.other.group.rotation.y = d > 0 ? Math.PI : 0
       this.other.setDest(STATIONS[terminusOf(-d as Dir)].local)
-      this.otherZ = frontZ - d * (1400 + this.rand() * 900)
+      this.otherZ = frontZ - d * (WATER ? 450 + this.rand() * 500 : 1400 + this.rand() * 900)
     }
-    this.otherZ += 16 * d * dt
-    if ((this.otherZ - frontZ) * d > 400) this.otherZ = frontZ - d * (1400 + this.rand() * 900)
+    this.otherZ += (WATER ? LINE_MAX / 4.4 : 16) * d * dt
+    if ((this.otherZ - frontZ) * d > 400) this.otherZ = frontZ - d * (WATER ? 450 + this.rand() * 500 : 1400 + this.rand() * 900)
     this.other.group.position.z = this.otherZ
 
     // traffic. Over a tunnel the street is raised; on the slopes down to a tunnel mouth the lanes are cut away
@@ -3774,7 +3942,8 @@ export class World3D {
     const fog = this.scene.fog as THREE.Fog
     fog.color.set(HAZE).lerp(TUNNEL_FOG, k)
     fog.near = 180 - 150 * k
-    fog.far = 1100 - 800 * k
+    const far = this.quality === 'low' ? 800 : 1100
+    fog.far = far + (300 - far) * k
 
     // signals
     g.signals.forEach((s, i) => {
@@ -3801,8 +3970,14 @@ export class World3D {
       if (i === riding) o.visible = false
       else if (!c.fine.includes(o)) o.visible = true
     }))
+    // low graphics: from inside the train a shadow one frame old can't be told apart, so draw them every other frame
+    const shadows = this.renderer.shadowMap
+    shadows.autoUpdate = this.quality === 'high' || riding < 0
+    if (!shadows.autoUpdate) shadows.needsUpdate = this.shadowTurn = !this.shadowTurn
     this.frame.render()
   }
+
+  private shadowTurn = false
 
   private culledCount = -1
 
@@ -3902,12 +4077,12 @@ export class World3D {
     if (this.saloon) this.saloon.visible = this.camMode === 'saloon'
 
     if (this.camMode === 'cab' || this.camMode === 'saloon') {
-      const base = this.camMode === 'cab' ? EYE : saloonEye()
+      const base = this.camMode === 'cab' ? EYE.clone().setX(EYE.x + this.cab.position.x) : saloonEye()
       // first person: driver's eye in the cab, with gentle sway that grows with speed
       const sp = Math.min(1, Math.abs(g.v) / 22)
       const swayX = Math.sin(this.t * 1.7) * 0.012 * sp + Math.sin(this.t * 7.3) * 0.004 * sp
       const swayY = Math.sin(this.t * 11.1) * 0.006 * sp + Math.sin(this.t * 2.3) * 0.004 * sp
-      const eye = new THREE.Vector3(base.x + swayX, base.y + swayY, frontZ + base.z)
+      const eye = new THREE.Vector3(base.x + swayX, base.y + swayY + (WATER ? this.heave() : 0), frontZ + base.z)
       // turning with keys / buttons, or easing back to straight ahead after "Center"
       if (this.turnDir) this.yaw = clampYaw(this.yaw + this.turnDir * 1.4 * dt)
       if (this.recentering) {
@@ -3930,12 +4105,12 @@ export class World3D {
       let look: THREE.Vector3
       let fov = 55
       if (this.camMode === 'side') {
-        off = new THREE.Vector3(-17, 3.2, 26)
-        look = new THREE.Vector3(0, 2.4, 22)
+        off = WATER ? new THREE.Vector3(27, 11.5, 27) : new THREE.Vector3(-17, 3.2, 26)
+        look = WATER ? new THREE.Vector3(BOAT_X, 1.4, 9) : new THREE.Vector3(0, 2.4, 22)
         fov = 50
       } else {
-        off = new THREE.Vector3(-3.5, 12, 88)
-        look = new THREE.Vector3(0, 1.0, -45)
+        off = WATER ? new THREE.Vector3(BOAT_X, 9, 52) : new THREE.Vector3(-3.5, 12, 88)
+        look = WATER ? new THREE.Vector3(BOAT_X, 1, -25) : new THREE.Vector3(0, 1.0, -45)
       }
       const k = 1 - Math.exp(-dt * 4)
       this.camOffset.lerp(off, k)
@@ -4971,6 +5146,14 @@ export class World3D {
   }
 
   private buildSaloon(train: THREE.Group) {
+    if (WATER) {
+      const { screen } = this.nextStopScreen()
+      const cabin = buildCabin(screen, mulberry(5))
+      this.saloonDoors = cabin.doors
+      cabin.group.visible = false
+      train.add(cabin.group)
+      return cabin.group
+    }
     const S = new THREE.Group()
     const z0 = saloonCar() * (CAR_LEN + CAR_GAP) // front end of the coach
     const Z = (u: number) => z0 + CAR_LEN - u // car-local distance from its rear end → group z
@@ -5077,12 +5260,7 @@ export class World3D {
     }
 
     // pink next-station displays above each door (shared, redrawn when the station changes)
-    const canvas = document.createElement('canvas')
-    canvas.width = 512
-    canvas.height = 96
-    const tex = new THREE.CanvasTexture(canvas)
-    tex.colorSpace = THREE.SRGBColorSpace
-    const pisMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })
+    const { screen: pisMat } = this.nextStopScreen()
     for (const d of doors) {
       for (const side of [-1, 1]) {
         const p = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.24), pisMat)
@@ -5091,7 +5269,6 @@ export class World3D {
         S.add(p)
       }
     }
-    this.saloonPis = { canvas, tex, label: '' }
 
     // fellow passengers: some seated, a few standing holding the rail
     const rnd = mulberry(5)
@@ -5131,6 +5308,17 @@ export class World3D {
     return S
   }
 
+  /** The next-station display shown inside the coach (shared by all its screens, redrawn when the station changes) */
+  private nextStopScreen() {
+    const canvas = document.createElement('canvas')
+    canvas.width = 512
+    canvas.height = 96
+    const tex = new THREE.CanvasTexture(canvas)
+    tex.colorSpace = THREE.SRGBColorSpace
+    this.saloonPis = { canvas, tex, label: '' }
+    return { screen: new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }) }
+  }
+
   private updateSaloon(g: Game) {
     if (!this.saloon?.visible) return
     // doors slide with the real door state (platform side only)
@@ -5153,7 +5341,7 @@ export class World3D {
     c.fillStyle = '#7a1d4c'
     c.font = '700 20px system-ui, sans-serif'
     c.textBaseline = 'middle'
-    c.fillText(g.dwell ? 'This station' : 'Next station', 14, 34)
+    c.fillText(words(g.dwell ? 'This station' : 'Next station'), 14, 34)
     c.font = `700 20px ${CITY.font}`
     c.fillText(g.dwell ? CITY.text.thisStation : CITY.text.nextStation, 14, 64)
     c.fillStyle = '#111'
@@ -5205,7 +5393,7 @@ export class World3D {
     const cy = 135
     const a0 = Math.PI * 0.75
     const a1 = Math.PI * 2.25
-    const ang = (v: number) => a0 + (Math.min(v, 90) / 90) * (a1 - a0)
+    const ang = (v: number) => a0 + (Math.min(v, WATER ? LINE_MAX + 6 : 90) / (WATER ? LINE_MAX + 6 : 90)) * (a1 - a0)
     c.lineWidth = 16
     c.strokeStyle = '#2a3038'
     c.beginPath()
@@ -5244,7 +5432,7 @@ export class World3D {
     c.fillText(st.name.length > 18 ? st.name.slice(0, 17) + '…' : st.name, 260, 72)
     c.fillStyle = g.dwell ? '#ffd54f' : dist < 0 ? '#ff8a80' : '#7dfc9c'
     c.font = '700 44px ui-monospace, Menlo, monospace'
-    c.fillText(g.dwell ? 'AT PLATFORM' : `${dist < 30 ? dist.toFixed(1) : Math.round(dist)} m`, 260, 122)
+    c.fillText(g.dwell ? (WATER ? 'AT JETTY' : 'AT PLATFORM') : `${dist < 30 ? dist.toFixed(1) : Math.round(dist)} m`, 260, 122)
     c.fillStyle = '#8a939d'
     c.font = '600 18px system-ui, sans-serif'
     c.fillText(`LIMIT ${lim}`, 260, 170)

@@ -1,10 +1,10 @@
-// The cities in the game: everything that differs between Namma Metro (Bengaluru), Chennai Metro
-// and Mumbai Metro, apart from the lines themselves: the language on the boards and in the
+// The cities in the game: everything that differs between Namma Metro (Bengaluru), Chennai Metro,
+// Mumbai Metro, Delhi Metro, Kochi Metro and the Water Metros, apart from the lines themselves: the language on the boards and in the
 // announcements, the operator's name, and the trains it runs.
 
-export type City = 'blr' | 'chn' | 'chs' | 'cmo' | 'mum' | 'mno' | 'mbs'
+export type City = 'blr' | 'chn' | 'chs' | 'cmo' | 'mum' | 'mno' | 'mbs' | 'del' | 'koc' | 'kwm' | 'mwm' | 'ggn' | 'kol'
 /** The city's own language, shown above the English (BCP 47 code, also used to pick a voice) */
-export type LocalLang = 'kn' | 'ta' | 'mr'
+export type LocalLang = 'kn' | 'ta' | 'mr' | 'hi' | 'ml' | 'bn'
 
 export interface CityInfo {
   id: City
@@ -27,10 +27,13 @@ export interface CityInfo {
   cars: number
   /**
    * Which trains: BMRCL's silver BEML sets with line-coloured bands, CMRL's blue-nosed Alstom sets,
+   * Kochi's teal-nosed ones,
    * the suburban EMUs (white with violet bands in Chennai, white and purple with a yellow front in Mumbai), Mumbai's stainless sets with the
-   * nose and stripes in the line's colour, or the monorails' straddle-beam trains, each in one of the city's bright colours
+   * nose and stripes in the line's colour, Delhi's steel sets with a band in the line's colour, the monorails' straddle-beam trains, each in one of the city's bright colours,
+   * the Water Metros' electric boats, Gurugram's short silver and blue sets, or Kolkata's
+   * blue and silver sets with a red band (steel and green on the Green Line)
    */
-  train: 'bmrcl' | 'cmrl' | 'emu' | 'mumbai' | 'mono'
+  train: 'bmrcl' | 'cmrl' | 'emu' | 'mumbai' | 'mono' | 'dmrc' | 'kmrl' | 'boat' | 'rmg' | 'kolkata'
   /** Words on the signs and screens, in the local language */
   text: {
     platform: string
@@ -63,7 +66,7 @@ export interface CityInfo {
   }
 }
 
-const CITY_LIST: Omit<Record<City, CityInfo>, 'chs' | 'cmo' | 'mno' | 'mbs'> = {
+const CITY_LIST: Omit<Record<City, CityInfo>, 'chs' | 'cmo' | 'mno' | 'mbs' | 'kwm' | 'mwm' | 'ggn'> = {
   blr: {
     id: 'blr',
     name: 'Bengaluru',
@@ -182,6 +185,120 @@ const CITY_LIST: Omit<Record<City, CityInfo>, 'chs' | 'cmo' | 'mno' | 'mbs'> = {
       closing: 'दरवाजे बंद होत आहेत. कृपया दरवाजांपासून दूर उभे राहा.',
     },
   },
+  del: {
+    id: 'del',
+    name: 'Delhi',
+    area: 'Delhi',
+    brand: 'Delhi Metro',
+    lang: 'hi',
+    langName: 'हिन्दी',
+    langEn: 'Hindi',
+    langShort: 'हि',
+    font: "'Noto Sans Devanagari', 'Kohinoor Devanagari', 'Devanagari Sangam MN', system-ui, sans-serif",
+    cars: 6,
+    train: 'dmrc',
+    text: {
+      platform: 'प्लेटफॉर्म',
+      towards: (s) => `${s} की ओर`,
+      towardsWord: 'की ओर',
+      time: 'समय',
+      welcome: 'दिल्ली मेट्रो में आपका स्वागत है',
+      mindGap: 'कृपया दूरी का ध्यान रखें',
+      emergencyStop: 'आपातकालीन ट्रेन स्टॉप',
+      wayOut: 'निकास',
+      customerCare: 'ग्राहक सेवा',
+      outOfService: 'सेवा में नहीं',
+      thisStation: 'यह स्टेशन',
+      nextStation: 'अगला स्टेशन',
+      thankYou: 'धन्यवाद',
+      lineWord: ' लाइन',
+      changeFor: (c) => (c.length === 1 ? `${c[0]} लाइन के लिए यहाँ बदलें` : `${c.join(' और ')} लाइनों के लिए यहाँ बदलें`),
+    },
+    say: {
+      bound: (end) => `यह ट्रेन ${end} तक जाएगी। कृपया सवार हों।`,
+      next: (st, note) => `अगला स्टेशन ${st} है।${note ? ' ' + note + '।' : ''}`,
+      approach: (st) => `हम ${st} स्टेशन पहुँच रहे हैं।`,
+      arrive: (st) => `यह ${st} स्टेशन है। दरवाज़े बाईं ओर खुलेंगे।`,
+      terminus: (st) => `यह ${st} स्टेशन है। यह ट्रेन यहीं समाप्त होती है। कृपया उतर जाएँ।`,
+      closing: 'दरवाज़े बंद हो रहे हैं। कृपया दरवाज़ों से हटकर खड़े हों।',
+    },
+  },
+  kol: {
+    id: 'kol',
+    name: 'Kolkata',
+    area: 'Kolkata',
+    brand: 'Kolkata Metro',
+    lang: 'bn',
+    langName: 'বাংলা',
+    langEn: 'Bengali',
+    langShort: 'বা',
+    font: "'Noto Sans Bengali', 'Kohinoor Bangla', 'Bangla Sangam MN', system-ui, sans-serif",
+    cars: 6,
+    train: 'kolkata',
+    text: {
+      platform: 'প্ল্যাটফর্ম',
+      towards: (s) => `${s} অভিমুখে`,
+      towardsWord: 'অভিমুখে',
+      time: 'সময়',
+      welcome: 'কলকাতা মেট্রোয় আপনাকে স্বাগত',
+      mindGap: 'ট্রেন ও প্ল্যাটফর্মের মাঝের ফাঁক খেয়াল রাখুন',
+      emergencyStop: 'জরুরি ট্রেন স্টপ',
+      wayOut: 'প্রস্থান',
+      customerCare: 'যাত্রী সহায়তা',
+      outOfService: 'পরিষেবায় নেই',
+      thisStation: 'এই স্টেশন',
+      nextStation: 'পরবর্তী স্টেশন',
+      thankYou: 'ধন্যবাদ',
+      lineWord: ' লাইন',
+      changeFor: (c) => (c.length === 1 ? `${c[0]} লাইনের জন্য এখানে বদল করুন` : `${c.join(' ও ')} লাইনের জন্য এখানে বদল করুন`),
+    },
+    say: {
+      bound: (end) => `এই ট্রেন ${end} পর্যন্ত যাবে। অনুগ্রহ করে ট্রেনে উঠুন।`,
+      next: (st, note) => `পরবর্তী স্টেশন ${st}।${note ? ' ' + note + '।' : ''}`,
+      approach: (st) => `আমরা ${st} স্টেশনে পৌঁছচ্ছি।`,
+      arrive: (st) => `এটি ${st} স্টেশন। দরজা বাঁ দিকে খুলবে।`,
+      terminus: (st) => `এটি ${st} স্টেশন। এই ট্রেনের যাত্রা এখানেই শেষ। অনুগ্রহ করে নেমে যান।`,
+      closing: 'দরজা বন্ধ হচ্ছে। অনুগ্রহ করে দরজা থেকে সরে দাঁড়ান।',
+    },
+  },
+  koc: {
+    id: 'koc',
+    name: 'Kochi',
+    area: 'Kochi',
+    brand: 'Kochi Metro',
+    lang: 'ml',
+    langName: 'മലയാളം',
+    langEn: 'Malayalam',
+    langShort: 'മ',
+    font: "'Noto Sans Malayalam', 'Malayalam Sangam MN', system-ui, sans-serif",
+    cars: 3,
+    train: 'kmrl',
+    text: {
+      platform: 'പ്ലാറ്റ്ഫോം',
+      towards: (s) => `${s} ഭാഗത്തേക്ക്`,
+      towardsWord: 'ഭാഗത്തേക്ക്',
+      time: 'സമയം',
+      welcome: 'കൊച്ചി മെട്രോയിലേക്ക് സ്വാഗതം',
+      mindGap: 'ദയവായി വിടവ് ശ്രദ്ധിക്കുക',
+      emergencyStop: 'അടിയന്തര ട്രെയിൻ സ്റ്റോപ്പ്',
+      wayOut: 'പുറത്തേക്ക്',
+      customerCare: 'കസ്റ്റമർ കെയർ',
+      outOfService: 'സർവീസിലില്ല',
+      thisStation: 'ഈ സ്റ്റേഷൻ',
+      nextStation: 'അടുത്ത സ്റ്റേഷൻ',
+      thankYou: 'നന്ദി',
+      lineWord: ' ലൈൻ',
+      changeFor: (c) => (c.length === 1 ? `${c[0]} ലൈനിലേക്ക് ഇവിടെ മാറുക` : `${c.join(', ')} ലൈനുകളിലേക്ക് ഇവിടെ മാറുക`),
+    },
+    say: {
+      bound: (end) => `ഈ ട്രെയിൻ ${end} വരെ പോകും. ദയവായി കയറുക.`,
+      next: (st, note) => `അടുത്ത സ്റ്റേഷൻ ${st}.${note ? ' ' + note + '.' : ''}`,
+      approach: (st) => `നമ്മൾ ${st} സ്റ്റേഷനിൽ എത്തുകയാണ്.`,
+      arrive: (st) => `ഇത് ${st} സ്റ്റേഷനാണ്. വാതിലുകൾ ഇടതുവശത്ത് തുറക്കും.`,
+      terminus: (st) => `ഇത് ${st} സ്റ്റേഷനാണ്. ഈ ട്രെയിൻ ഇവിടെ യാത്ര അവസാനിപ്പിക്കുന്നു. ദയവായി ഇറങ്ങുക.`,
+      closing: 'വാതിലുകൾ അടയുന്നു. ദയവായി വാതിലുകളിൽ നിന്ന് മാറി നിൽക്കുക.',
+    },
+  },
 }
 
 /** Chennai's suburban railway: Tamil like the metro, but Southern Railway's EMUs and their own welcome */
@@ -231,4 +348,69 @@ const MBS: CityInfo = {
   text: { ...CITY_LIST.mum.text, welcome: 'मुंबई उपनगरीय रेल्वेमध्ये आपले स्वागत आहे' },
 }
 
-export const CITIES: Record<City, CityInfo> = { blr: CITY_LIST.blr, chn: CITY_LIST.chn, chs: CHS, cmo: CMO, mum: CITY_LIST.mum, mno: MNO, mbs: MBS }
+/** Kochi Water Metro: the metro's sister network of electric ferries on the backwaters. Its stops are terminals, its trains boats */
+const KWM: CityInfo = {
+  ...CITY_LIST.koc,
+  id: 'kwm',
+  name: 'Kochi Water Metro',
+  brand: 'Kochi Water Metro',
+  tagline: 'Electric boats',
+  cars: 1,
+  train: 'boat',
+  text: {
+    ...CITY_LIST.koc.text,
+    welcome: 'കൊച്ചി വാട്ടർ മെട്രോയിലേക്ക് സ്വാഗതം',
+    thisStation: 'ഈ ടെർമിനൽ',
+    nextStation: 'അടുത്ത ടെർമിനൽ',
+    lineWord: ' റൂട്ട്',
+    changeFor: (c) => (c.length === 1 ? `${c[0]} റൂട്ടിലേക്ക് ഇവിടെ മാറുക` : `${c.join(', ')} റൂട്ടുകളിലേക്ക് ഇവിടെ മാറുക`),
+  },
+  say: {
+    bound: (end) => `ഈ ബോട്ട് ${end} വരെ പോകും. ദയവായി കയറുക.`,
+    next: (st, note) => `അടുത്ത ടെർമിനൽ ${st}.${note ? ' ' + note + '.' : ''}`,
+    approach: (st) => `നമ്മൾ ${st} ടെർമിനലിൽ എത്തുകയാണ്.`,
+    arrive: (st) => `ഇത് ${st} ടെർമിനലാണ്. വാതിലുകൾ ഇടതുവശത്ത് തുറക്കും.`,
+    terminus: (st) => `ഇത് ${st} ടെർമിനലാണ്. ഈ ബോട്ട് ഇവിടെ യാത്ര അവസാനിപ്പിക്കുന്നു. ദയവായി ഇറങ്ങുക.`,
+    closing: CITY_LIST.koc.say.closing,
+  },
+}
+
+/** Mumbai Water Metro: planned with Kochi's as its model, its first phase due in 2029. Marathi, on faster boats */
+const MWM: CityInfo = {
+  ...CITY_LIST.mum,
+  id: 'mwm',
+  name: 'Mumbai Water Metro',
+  brand: 'Mumbai Water Metro',
+  tagline: 'Planned for 2029',
+  cars: 1,
+  train: 'boat',
+  text: {
+    ...CITY_LIST.mum.text,
+    welcome: 'मुंबई वॉटर मेट्रोमध्ये आपले स्वागत आहे',
+    thisStation: 'हे टर्मिनल',
+    nextStation: 'पुढील टर्मिनल',
+    lineWord: ' मार्ग',
+    changeFor: (c) => (c.length === 1 ? `${c[0]} मार्गासाठी येथे बदला` : `${c.slice(0, -1).join(', ')} आणि ${c[c.length - 1]} मार्गांसाठी येथे बदला`),
+  },
+  say: {
+    bound: (end) => `ही बोट ${end} पर्यंत जाईल. कृपया आत या.`,
+    next: (st, note) => `पुढील टर्मिनल ${st}.${note ? ' ' + note + '.' : ''}`,
+    approach: (st) => `आपण ${st} टर्मिनलवर पोहोचत आहोत.`,
+    arrive: (st) => `हे ${st} टर्मिनल आहे. दरवाजे डाव्या बाजूला उघडतील.`,
+    terminus: (st) => `हे ${st} टर्मिनल आहे. ही बोट येथे समाप्त होत आहे. कृपया उतरा.`,
+    closing: CITY_LIST.mum.say.closing,
+  },
+}
+
+/** Gurugram Metro: Delhi's neighbour, joined to its Yellow Line at two stations. Hindi, on 3-coach trains fed by a third rail */
+const GGN: CityInfo = {
+  ...CITY_LIST.del,
+  id: 'ggn',
+  name: 'Gurugram',
+  brand: 'Gurugram Metro',
+  cars: 3,
+  train: 'rmg',
+  text: { ...CITY_LIST.del.text, welcome: 'गुरुग्राम मेट्रो में आपका स्वागत है' },
+}
+
+export const CITIES: Record<City, CityInfo> = { blr: CITY_LIST.blr, chn: CITY_LIST.chn, chs: CHS, cmo: CMO, mum: CITY_LIST.mum, mno: MNO, mbs: MBS, del: CITY_LIST.del, kol: CITY_LIST.kol, koc: CITY_LIST.koc, kwm: KWM, mwm: MWM, ggn: GGN }

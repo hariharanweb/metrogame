@@ -1,3 +1,4 @@
+import type { Shores } from './water'
 import { CITIES, type City, type CityInfo } from './cities'
 
 export interface Station {
@@ -15,8 +16,8 @@ export interface Station {
   underground?: boolean
 }
 
-/** Line speed, km/h */
-export const LINE_MAX = 80
+/** Line speed, km/h (the boats: 10 knots in Kochi, 20 in Mumbai) */
+export let LINE_MAX = 80
 
 export interface LimitZone {
   from: number
@@ -25,7 +26,7 @@ export interface LimitZone {
 }
 
 /** Out of service: no stops, no points, and the line speed is lifted to this (km/h) */
-export const OOS_MAX = 150
+export let OOS_MAX = 150
 
 /** Running direction: 1 = up, towards the line's last station; -1 = down, back to the first */
 export type Dir = 1 | -1
@@ -33,16 +34,18 @@ export type Dir = 1 | -1
 export const terminusOf = (dir: Dir) => (dir > 0 ? LAST : 0)
 export const originOf = (dir: Dir) => (dir > 0 ? 0 : LAST)
 
-// Train: 6 coaches (137 m) in Bengaluru, 4 (91 m) in Chennai, 6 or 4 in Mumbai, 2 (45 m) on the monorails; set with the line (setLine)
+// Train: 6 coaches (137 m) in Bengaluru, 4 (91 m) in Chennai, 6 or 4 in Mumbai and Delhi, 3 (68 m) in Kochi and Gurugram, 2 (45 m) on the monorails; set with the line (setLine)
 export let CARS = 6
 export const CAR_LEN = 22
 export const CAR_GAP = 1
 export let TRAIN_LEN = CARS * CAR_LEN + (CARS - 1) * CAR_GAP
-export const DOOR_OFFSETS = [3.2, 8.6, 13.6, 18.6] // door centres, metres from a car's rear end
+const TRAIN_DOORS = [3.2, 8.6, 13.6, 18.6]
+const BOAT_DOORS = [5, 15.5]
+export let DOOR_OFFSETS = TRAIN_DOORS // door centres, metres from a car's rear end
 
 /** Platform extent relative to a station's stop mark */
-export const PLATFORM_FROM = -140 // 150 m platforms, built for 6 coaches
-export const PLATFORM_TO = 10
+export let PLATFORM_FROM = -140 // 150 m platforms, built for 6 coaches; a boat's jetty is 40 m
+export let PLATFORM_TO = 10
 
 /** How far (m) the train front may be from the stop mark and still open doors */
 export const ALIGN_TOLERANCE = 8
@@ -67,7 +70,8 @@ export function doorPositions(frontX: number, dir: Dir = 1): number[] {
 
 /** Scheduled running time (s) between two stations */
 export function runTime(from: number, to: number): number {
-  return Math.round(Math.abs(STATIONS[to].x - STATIONS[from].x) / 13 + 10)
+  const d = Math.abs(STATIONS[to].x - STATIONS[from].x)
+  return Math.round(LINE.water ? d / ((LINE_MAX - 1.7) / 3.6) + 0.65 * LINE_MAX : d / 13 + 10)
 }
 
 export interface Curve {
@@ -87,7 +91,39 @@ export type CmoLineId = 'cmo-velachery' | 'cmo-kathipara' | 'cmo-vadapalani'
 export type MbsLineId =
   | 'mbs-western' | 'mbs-dahanu' | 'mbs-central' | 'mbs-kasara' | 'mbs-khopoli' | 'mbs-harbour' | 'mbs-goregaon'
   | 'mbs-trans' | 'mbs-vashi' | 'mbs-port' | 'mbs-vasai' | 'mbs-roha'
-export type LineId = BlrLineId | ChnLineId | ChsLineId | CmoLineId | MumLineId | 'mono' | MbsLineId
+export type DelLineId =
+  | 'dm-red'
+  | 'dm-yellow'
+  | 'dm-blue'
+  | 'dm-blue-vaishali'
+  | 'dm-green'
+  | 'dm-green-kirti'
+  | 'dm-violet'
+  | 'dm-airport'
+  | 'dm-pink'
+  | 'dm-magenta'
+  | 'dm-magenta-north'
+  | 'dm-grey'
+export type KocLineId = 'koc-blue' | 'koc-pink'
+export type KolLineId = 'kk-blue' | 'kk-green' | 'kk-purple' | 'kk-orange' | 'kk-yellow' | 'kk-pink'
+export type GgnLineId = 'gg-rapid' | 'gg-line2' | 'gg-spur'
+export type MwmLineId =
+  | 'mwm-airport'
+  | 'mwm-vashi'
+  | 'mwm-vashi-airport'
+  | 'mwm-belapur-airport'
+  | 'mwm-kalher'
+  | 'mwm-vasai'
+  | 'mwm-elephanta'
+  | 'mwm-mandwa'
+  | 'mwm-wharf-mandwa'
+  | 'mwm-belapur-elephanta'
+  | 'mwm-nerul'
+  | 'mwm-esselworld'
+  | 'mwm-manori'
+  | 'mwm-madh'
+export type KwmLineId = 'kwm-vypin' | 'kwm-fort' | 'kwm-mattancherry' | 'kwm-chittoor' | 'kwm-eloor' | 'kwm-kakkanad'
+export type LineId = BlrLineId | ChnLineId | ChsLineId | CmoLineId | MumLineId | 'mono' | MbsLineId | DelLineId | KocLineId | KwmLineId | MwmLineId | GgnLineId | KolLineId
 
 /** CMRL's royal blue: the cab ends and the stripes along every train */
 export const CMRL_BLUE = '#1e4fc8'
@@ -120,7 +156,7 @@ export interface Line {
   city: City
   /** Line colour (route maps, boards, the cab-end emblem) */
   accent: string
-  /** Colour of the bands along the trains (Chennai: CMRL blue on every line) */
+  /** Colour of the bands along the trains (Chennai: CMRL blue on every line; Kochi: KMRL teal) */
   livery: string
   /** Light tint for the passenger display's station board */
   soft: string
@@ -141,6 +177,12 @@ export interface Line {
   group?: { name: string; local: string }
   /** Runs astride a concrete beam instead of on rails (the monorails) */
   mono?: boolean
+  /** A ferry route: boats on open water, between these shores (the Water Metro) */
+  water?: Shores
+  /** Where the tunnel passes under a river (metres along the line), lit in blue */
+  river?: { from: number; to: number; name: string; local: string }
+  /** Shown on the start screen of a line that isn't (all) running yet */
+  status?: string
   /** Coaches per train, where it differs from the rest of the city's */
   cars?: number
 }
@@ -1914,6 +1956,891 @@ const CMO_DEPOTS: Record<CmoLineId, Depot[]> = {
   'cmo-vadapalani': [POONAMALLEE_MONO, { name: 'Vadapalani Depot', local: 'வடபழனி பணிமனை', near: 'Vadapalani Junction' }],
 }
 
+// Delhi Metro, after the station tables of its lines' Wikipedia articles (December 2026): the stations
+// that are open, their Hindi names and which are underground. The spacing is worked out from the
+// stations' coordinates, scaled to each line's published length; stations whose articles give no
+// coordinates are spread evenly between their neighbours. Real Red, Yellow and Blue Line trains have
+// up to 8 coaches; the platforms here are built for 6. The few stations at ground level are built
+// raised like their neighbours. The branches (Vaishali, Kirti Nagar) and the Magenta Line's separate
+// northern section run as lines of their own; the Pink Line goes all the way round its ring, calling
+// at Maujpur - Babarpur twice, and on to Shiv Vihar.
+const DM_BLUE = { name: 'Blue Line', local: 'ब्लू लाइन' }
+const DM_GREEN = { name: 'Green Line', local: 'ग्रीन लाइन' }
+const DM_MAGENTA = { name: 'Magenta Line', local: 'मैजेंटा लाइन' }
+
+const DEL_LINES: Record<DelLineId, LineDef> = {
+  // Red Line, Shaheed Sthal (New Bus Adda) → Rithala: 29 stations, 34.5 km
+  'dm-red': {
+    ...route(
+      'dm-red',
+      'Red Line',
+      'रेड लाइन',
+      { accent: '#e0252b', livery: '#e0252b', soft: '#f3a5a8', ink: '#ffffff' },
+      at([
+        ['Shaheed Sthal (New Bus Adda)', 'शहीद स्थल (न्यू बस अड्डा)', 0],
+        ['Hindon River', 'हिंडन रिवर', 993],
+        ['Arthala', 'अर्थला', 2555],
+        ['Mohan Nagar', 'मोहन नगर', 3384],
+        ['Shyam Park', 'श्याम पार्क', 4728],
+        ['Major Mohit Sharma Rajendra Nagar', 'मेजर मोहित शर्मा राजेन्द्र नगर', 6034],
+        ['Raj Bagh', 'राज बाग़', 7242],
+        ['Shaheed Nagar', 'शहीद नगर', 8565],
+        ['Dilshad Garden', 'दिलशाद गार्डन', 9834],
+        ['Jhilmil', 'झिलमिल', 10762],
+        ['Mansarovar Park', 'मानसरोवर पार्क', 11887],
+        ['Shahdara', 'शाहदरा', 13114],
+        ['Welcome', 'वेलकम', 14363],
+        ['Seelampur', 'सीलमपुर', 15550],
+        ['Shastri Park', 'शास्त्री पार्क', 17273],
+        ['Kashmere Gate', 'कश्मीरी गेट', 19555],
+        ['Tis Hazari', 'तीस हज़ारी', 20742],
+        ['Pulbangash', 'पुलबंगश', 21728],
+        ['Pratap Nagar', 'प्रताप नगर', 22575],
+        ['Shastri Nagar', 'शास्त्री नगर', 24374],
+        ['Inderlok', 'इंद्रलोक', 25622],
+        ['Kanhaiya Nagar', 'कन्हैया नगर', 26823],
+        ['Keshav Puram', 'केशव पुरम', 27648],
+        ['Netaji Subhash Place', 'नेताजी सुभाष प्लेस', 28912],
+        ['Kohat Enclave', 'कोहाट एन्क्लेव', 30144],
+        ['Madhuban Chowk', 'मधुबन चौक', 31204],
+        ['Rohini', 'रोहिणी', 32058],
+        ['Dr. Baba Saheb Ambedkar Hospital', 'डॉ. बाबा साहेब अम्बेडकर अस्पताल', 33440],
+        ['Rithala', 'रिठाला', 34550],
+      ]),
+      901,
+    ),
+  },
+
+  // Yellow Line, Samaypur Badli → Millennium City Centre Gurugram: 37 stations, 49.0 km
+  'dm-yellow': {
+    ...route(
+      'dm-yellow',
+      'Yellow Line',
+      'येलो लाइन',
+      { accent: '#f7c600', livery: '#f7c600', soft: '#fbe48a', ink: '#2a2000' },
+      at([
+        ['Samaypur Badli', 'समयपुर बादली', 0],
+        ['Rohini Sector 18, 19', 'रोहिणी सेक्टर 18, 19', 838],
+        ['Haiderpur Badli Mor', 'हैदरपुर बादली मोड़', 2235],
+        ['Jahangirpuri', 'जहांगीरपुरी', 3753],
+        ['Adarsh Nagar', 'आदर्श नगर', 5122],
+        ['Azadpur', 'आज़ादपुर', 6614],
+        ['Model Town', 'मॉडल टाउन', 8170],
+        ['Guru Tegh Bahadur Nagar', 'गुरु तेग बहादुर नगर', 9651, U],
+        ['Vishwavidyalaya', 'विश्वविद्यालय', 10643, U],
+        ['Vidhan Sabha', 'विधान सभा', 11635, U],
+        ['Civil Lines', 'सिविल लाइन्स', 12898, U],
+        ['Kashmere Gate', 'कश्मीरी गेट', 14162, U],
+        ['Chandni Chowk', 'चाँदनी चौक', 15238, U],
+        ['Chawri Bazar', 'चावड़ी बाज़ार', 16313, U],
+        ['New Delhi', 'नई दिल्ली', 17327, U],
+        ['Rajiv Chowk', 'राजीव चौक', 18470, U],
+        ['Patel Chowk', 'पटेल चौक', 19881, U],
+        ['Central Secretariat', 'केन्द्रीय सचिवालय', 20863, U],
+        ['Seva Teerth', 'सेवा तीर्थ', 21901, U],
+        ['Lok Kalyan Marg', 'लोक कल्याण मार्ग', 22940, U],
+        ['Jor Bagh', 'जोर बाग़', 24326, U],
+        ['Dilli Haat - INA', 'दिल्ली हाट - आईएनए', 25721, U],
+        ['AIIMS', 'एम्स', 26718, U],
+        ['Green Park', 'ग्रीन पार्क', 27784, U],
+        ['Hauz Khas', 'हौज़ ख़ास', 29532, U],
+        ['Malviya Nagar', 'मालवीय नगर', 31326, U],
+        ['Saket', 'साकेत', 32326, U],
+        ['Qutab Minar', 'क़ुतुब मीनार', 34163],
+        ['Chhatarpur', 'छत्तरपुर', 35584],
+        ['Sultanpur', 'सुल्तानपुर', 37260],
+        ['Ghitorni', 'घिटोरनी', 38701],
+        ['Arjan Garh', 'अरजन गढ़', 41608],
+        ['Guru Dronacharya', 'गुरु द्रोणाचार्य', 44063],
+        ['Sikanderpur', 'सिकन्दरपुर', 45053],
+        ['MG Road', 'एम जी रोड', 46269],
+        ['IFFCO Chowk', 'इफको चौक', 47485],
+        ['Millennium City Centre Gurugram', 'मिलेनियम सिटी सेंटर गुरुग्राम', 49020],
+      ]),
+      902,
+    ),
+  },
+
+  // Blue Line, Dwarka Sector 21 → Noida Electronic City: 50 stations, 56.1 km
+  'dm-blue': {
+    ...route(
+      'dm-blue',
+      'Blue Line',
+      'ब्लू लाइन',
+      { accent: '#1a63b5', livery: '#1a63b5', soft: '#a5c6ea', ink: '#ffffff' },
+      at([
+        ['Dwarka Sector 21', 'द्वारका सेक्टर 21', 0, U],
+        ['Dwarka Sector 8', 'द्वारका सेक्टर 8', 1786],
+        ['Dwarka Sector 9', 'द्वारका सेक्टर 9', 2807],
+        ['Dwarka Sector 10', 'द्वारका सेक्टर 10', 3923],
+        ['Dwarka Sector 11', 'द्वारका सेक्टर 11', 4950],
+        ['Dwarka Sector 12', 'द्वारका सेक्टर 12', 6061],
+        ['Dwarka Sector 13', 'द्वारका सेक्टर 13', 6990],
+        ['Dwarka Sector 14', 'द्वारका सेक्टर 14', 7950],
+        ['Dwarka-Kakrola', 'द्वारका-ककरोला', 9455],
+        ['Dwarka Mor', 'द्वारका मोड़', 10641],
+        ['Nawada', 'नवादा', 11834],
+        ['Uttam Nagar West', 'उत्तम नगर पश्चिम', 12925],
+        ['Uttam Nagar East', 'उत्तम नगर पूर्व', 13954],
+        ['Janakpuri West', 'जनकपुरी पश्चिम', 15382],
+        ['Janakpuri East', 'जनकपुरी पूर्व', 16326],
+        ['Tilak Nagar', 'तिलक नगर', 17406],
+        ['Subhash Nagar', 'सुभाष नगर', 18339],
+        ['Tagore Garden', 'टैगोर गार्डन', 19272],
+        ['Rajouri Garden', 'राजौरी गार्डन', 20432],
+        ['Ramesh Nagar', 'रमेश नगर', 21448],
+        ['Moti Nagar', 'मोती नगर', 22720],
+        ['Kirti Nagar', 'कीर्ति नगर', 23688],
+        ['Shadipur', 'शादीपुर', 24481],
+        ['Patel Nagar', 'पटेल नगर', 25842],
+        ['Rajendra Place', 'राजेंद्र प्लेस', 26812],
+        ['Karol Bagh', 'क़रोल बाग़', 27867],
+        ['Jhandewalan', 'झंडेवालान', 29016],
+        ['Ramakrishna Ashram Marg', 'रामकृष्ण आश्रम मार्ग', 30078],
+        ['Rajiv Chowk', 'राजीव चौक', 31434, U],
+        ['Barakhamba Road', 'बाराखम्बा रोड़', 32031, U],
+        ['Mandi House', 'मण्डी हाउस', 33172, U],
+        ['Supreme Court', 'सुप्रीम कोर्ट', 34008],
+        ['Indraprastha', 'इंद्रप्रस्थ', 34845],
+        ['Yamuna Bank', 'यमुना बैंक', 36695],
+        ['Akshardham', 'अक्षरधाम', 38017],
+        ['Mayur Vihar-I', 'मयूर विहार-I', 39913],
+        ['Mayur Vihar Extension', 'मयूर विहार एक्सटेंशन', 41175],
+        ['New Ashok Nagar', 'न्यू अशोक नगर', 42127],
+        ['Noida Sector 15', 'नोएडा सेक्टर 15', 43199],
+        ['Noida Sector 16', 'नोएडा सेक्टर 16', 44195],
+        ['Noida Sector 18', 'नोएडा सेक्टर 18', 45425],
+        ['Botanical Garden', 'बॉटेनिकल गार्डन', 46593],
+        ['Golf Course', 'गोल्फ़ कोर्स', 47785],
+        ['Noida City Centre', 'नोएडा सिटी सेंटर', 49129],
+        ['Noida Sector 34', 'नोएडा सेक्टर 34', 50109],
+        ['Noida Sector 52', 'नोएडा सेक्टर 52', 51325],
+        ['Noida Sector 61', 'नोएडा सेक्टर 61', 52591],
+        ['Noida Sector 59', 'नोएडा सेक्टर 59', 53618],
+        ['Noida Sector 62', 'नोएडा सेक्टर 62', 54836],
+        ['Noida Electronic City', 'नोएडा इलेक्ट्रॉनिक सिटी', 56110],
+      ]),
+      903,
+    ),
+    group: DM_BLUE,
+  },
+
+  // Blue Line (Vaishali), Yamuna Bank → Vaishali: 8 stations, 8.5 km
+  'dm-blue-vaishali': {
+    ...route(
+      'dm-blue-vaishali',
+      'Blue Line (Vaishali)',
+      'ब्लू लाइन (वैशाली)',
+      { accent: '#1a63b5', livery: '#1a63b5', soft: '#a5c6ea', ink: '#ffffff' },
+      at([
+        ['Yamuna Bank', 'यमुना बैंक', 0],
+        ['Laxmi Nagar', 'लक्ष्मी नगर', 1309],
+        ['Nirman Vihar', 'निर्माण विहार', 2479],
+        ['Preet Vihar', 'प्रीत विहार', 3508],
+        ['Karkarduma', 'कड़कड़डूमा', 4858],
+        ['Anand Vihar', 'आनंद विहार', 5933],
+        ['Kaushambi', 'कौशाम्बी', 6810],
+        ['Vaishali', 'वैशाली', 8472],
+      ]),
+      904,
+    ),
+    group: DM_BLUE,
+  },
+
+  // Green Line, Inderlok → Brigadier Hoshiyar Singh: 22 stations, 26.1 km
+  'dm-green': {
+    ...route(
+      'dm-green',
+      'Green Line',
+      'ग्रीन लाइन',
+      { accent: '#2a9a4a', livery: '#2a9a4a', soft: '#a9dcb7', ink: '#ffffff' },
+      at([
+        ['Inderlok', 'इंद्रलोक', 0],
+        ['Ashok Park Main', 'अशोक पार्क मेन', 1581],
+        ['Punjabi Bagh East', 'पंजाबी बाग़ पूर्व', 2510],
+        ['Punjabi Bagh West', 'पंजाबी बाग़ पश्चिम', 3207],
+        ['Shivaji Park', 'शिवाजी पार्क', 4156],
+        ['Madipur', 'मादीपुर', 5266],
+        ['Paschim Vihar East', 'पश्चिम विहार पूर्व', 6008],
+        ['Paschim Vihar West', 'पश्चिम विहार पश्चिम', 7077],
+        ['Peeragarhi', 'पीरागढ़ी', 8058],
+        ['Udyog Nagar', 'उद्योग नगर', 9277],
+        ['Maharaja Surajmal Stadium', 'महाराजा सूरजमल स्टेडियम', 9979],
+        ['Nangloi', 'नांगलोई', 10935],
+        ['Nangloi Railway Station', 'नांगलोई रेलवे स्टेशन', 11816],
+        ['Rajdhani Park', 'राजधानी पार्क', 13076],
+        ['Mundka', 'मुण्डका', 14428],
+        ['Mundka Industrial Area', 'मुण्डका इंडस्ट्रियल एरिया', 15789],
+        ['Ghevra', 'घेवरा', 18012],
+        ['Tikri Kalan', 'टीकरी कलाँ', 19909],
+        ['Tikri Border', 'टीकरी बॉर्डर', 21276],
+        ['Pandit Shree Ram Sharma', 'पंडित श्री राम शर्मा', 22574],
+        ['Bahadurgarh City', 'बहादुरगढ़ सिटी', 24258],
+        ['Brigadier Hoshiyar Singh', 'ब्रिगेडियर होशियार सिंह', 26056],
+      ]),
+      905,
+    ),
+    group: DM_GREEN,
+    cars: 4,
+  },
+
+  // Green Line (Kirti Nagar), Ashok Park Main → Kirti Nagar: 3 stations, 2.2 km
+  'dm-green-kirti': {
+    ...route(
+      'dm-green-kirti',
+      'Green Line (Kirti Nagar)',
+      'ग्रीन लाइन (कीर्ति नगर)',
+      { accent: '#2a9a4a', livery: '#2a9a4a', soft: '#a9dcb7', ink: '#ffffff' },
+      at([
+        ['Ashok Park Main', 'अशोक पार्क मेन', 0],
+        ['Satguru Ram Singh Marg', 'सतगुरु राम सिंह मार्ग', 1148],
+        ['Kirti Nagar', 'कीर्ति नगर', 2174],
+      ]),
+      906,
+    ),
+    group: DM_GREEN,
+    cars: 4,
+  },
+
+  // Violet Line, Kashmere Gate → Raja Nahar Singh: 34 stations, 46.3 km
+  'dm-violet': {
+    ...route(
+      'dm-violet',
+      'Violet Line',
+      'वॉयलेट लाइन',
+      { accent: '#7b3fa0', livery: '#7b3fa0', soft: '#d2b4e4', ink: '#ffffff' },
+      at([
+        ['Kashmere Gate', 'कश्मीरी गेट', 0, U],
+        ['Lal Qila', 'लाल क़िला', 1578, U],
+        ['Jama Masjid', 'जामा मस्जिद', 2583, U],
+        ['Delhi Gate', 'दिल्ली गेट', 3588, U],
+        ['ITO', 'आईटीओ', 4865, U],
+        ['Mandi House', 'मण्डी हाउस', 5677, U],
+        ['Janpath', 'जनपथ', 7300, U],
+        ['Central Secretariat', 'केन्द्रीय सचिवालय', 8724, U],
+        ['Khan Market', 'ख़ान मार्किट', 10971, U],
+        ['Jawaharlal Nehru Stadium', 'जवाहर लाल नेहरू स्टेडियम', 12506, U],
+        ['Jangpura', 'जंगपुरा', 13595, U],
+        ['Lajpat Nagar', 'लाजपत नगर', 15148],
+        ['Moolchand', 'मूलचन्द', 15964],
+        ['Kailash Colony', 'कैलाश कॉलोनी', 17267],
+        ['Nehru Place', 'नेहरू प्लेस', 18396],
+        ['Kalkaji Mandir', 'कालकाजी मंदिर', 19193],
+        ['Govindpuri', 'गोविन्दपुरी', 19997],
+        ['Harkesh Nagar Okhla', 'हरकेश नगर ओखला', 21149],
+        ['Jasola Apollo', 'जसोला अपोलो', 22171],
+        ['Sarita Vihar', 'सरिता विहार', 23427],
+        ['Mohan Estate', 'मोहन एस्टेट', 24677],
+        ['Tughlakabad Station', 'तुग़लकाबाद स्टेशन', 26767],
+        ['Badarpur Border', 'बदरपुर बॉर्डर', 27903],
+        ['Sarai', 'सराय', 29806],
+        ['NHPC Chowk', 'एनएचपीसी चौक', 32202],
+        ['Mewla Maharajpur', 'मेवला महाराजपुर', 33295],
+        ['Sector 28', 'सेक्टर 28', 34509],
+        ['Badkal Mor', 'बड़कल मोड़', 36363],
+        ['Old Faridabad', 'ओल्ड फ़रीदाबाद', 37794],
+        ['Neelam Chowk Ajronda', 'नीलम चौक अजरौन्दा', 39344],
+        ['Bata Chowk', 'बाटा चौक', 40306],
+        ['Escorts Mujesar', 'एस्कॉर्ट्स मुजेसर', 42732],
+        ['Sant Surdas - Sihi', 'संत सूरदास - सिहि', 44570],
+        ['Raja Nahar Singh', 'राजा नाहर सिंह', 46340],
+      ]),
+      907,
+    ),
+  },
+
+  // Airport Express, New Delhi → Yashobhoomi Dwarka Sector 25: 7 stations, 22.9 km
+  'dm-airport': {
+    ...route(
+      'dm-airport',
+      'Airport Express',
+      'एयरपोर्ट एक्सप्रेस लाइन',
+      { accent: '#ee6b1f', livery: '#ee6b1f', soft: '#f9c5a3', ink: '#ffffff' },
+      at([
+        ['New Delhi', 'नई दिल्ली', 0, U],
+        ['Shivaji Stadium', 'शिवाजी स्टेडियम', 1856, U],
+        ['Dhaula Kuan', 'धौला कुआँ', 8452],
+        ['Delhi Aerocity', 'दिल्ली एरोसिटी', 14900, U],
+        ['IGI Airport', 'आईजीआई एअरपोर्ट', 18477, U],
+        ['Dwarka Sector 21', 'द्वारका सेक्टर 21', 21431, U],
+        ['Yashobhoomi Dwarka Sector 25', 'यशोभूमि द्वारका सेक्टर 25', 22910, U],
+      ]),
+      908,
+    ),
+  },
+
+  // Pink Line, Maujpur - Babarpur → Shiv Vihar: 46 stations, 73.5 km
+  'dm-pink': {
+    ...route(
+      'dm-pink',
+      'Pink Line',
+      'पिंक लाइन',
+      { accent: '#ee6fa8', livery: '#ee6fa8', soft: '#fac8de', ink: '#3a0a20' },
+      at([
+        ['Maujpur - Babarpur', 'मौजपुर - बाबरपुर', 0],
+        ['Yamuna Vihar', 'यमुना विहार', 1499],
+        ['Bhajanpura', 'भजनपुरा', 2998],
+        ['Khajuri Khas', 'खजूरी ख़ास', 4497],
+        ['Nanaksar - Sonia Vihar', 'नानकसर - सोनिया विहार', 5996],
+        ['Jagatpur - Wazirabad', 'जगतपुर - वज़ीराबाद', 7495],
+        ['Jharoda Majra', 'झड़ौदा माजरा', 8994],
+        ['Burari', 'बुराड़ी', 10493],
+        ['Majlis Park', 'मजलिस पार्क', 11992],
+        ['Azadpur', 'आज़ादपुर', 14221, U],
+        ['Shalimar Bagh', 'शालीमार बाग़', 16071, U],
+        ['Netaji Subhash Place', 'नेताजी सुभाष प्लेस', 17724, U],
+        ['Shakurpur', 'शकूरपुर', 19093],
+        ['Punjabi Bagh West', 'पंजाबी बाग़ पश्चिम', 21169],
+        ['ESI - Basaidarapur', 'ईएसआई - बसईदारापुर', 23516],
+        ['Rajouri Garden', 'राजौरी गार्डन', 24852],
+        ['Mayapuri', 'मायापुरी', 26616],
+        ['Naraina Vihar', 'नारायणा विहार', 28487, U],
+        ['Delhi Cantt.', 'दिल्ली कैन्ट.', 30559],
+        ['Durgabai Deshmukh South Campus', 'दुर्गाबाई देशमुख साउथ कैम्पस', 34758],
+        ['Sir M. Vishweshwaraiah Moti Bagh', 'सर एम. विश्वेश्वरय्या मोती बाग', 36403],
+        ['Bhikaji Cama Place', 'भीकाजी कामा प्लेस', 38048, U],
+        ['Sarojini Nagar', 'सरोजिनी नगर', 39481, U],
+        ['Dilli Haat - INA', 'दिल्ली हाट - आईएनए', 40490, U],
+        ['South Extension', 'साउथ एक्सटेंशन', 42215, U],
+        ['Lajpat Nagar', 'लाजपत नगर', 44099, U],
+        ['Vinobapuri', 'विनोबापुरी', 45826, U],
+        ['Ashram', 'आश्रम', 47059, U],
+        ['Sarai Kale Khan - Nizamuddin', 'सराय काले ख़ान - निज़ामुद्दीन', 49313, U],
+        ['Mayur Vihar-I', 'मयूर विहार-I', 53518],
+        ['Shree Ram Mandir Mayur Vihar', 'श्री राम मंदिर मयूर विहार', 54795],
+        ['Trilokpuri - Sanjay Lake', 'त्रिलोकपुरी - संजय लेक', 56072],
+        ['East Vinod Nagar - Mayur Vihar II', 'ईस्ट विनोद नगर - मयूर विहार-II', 57003],
+        ['Mandawali - West Vinod Nagar', 'मण्डावली - वेस्ट विनोद नगर', 57655],
+        ['IP Extension', 'इन्द्रप्रस्थ एक्सटेंशन', 58818],
+        ['Anand Vihar', 'आनंद विहार', 60866],
+        ['Karkarduma', 'कड़कड़डूमा', 62074],
+        ['Karkarduma Court', 'कड़कड़डूमा कोर्ट', 63386],
+        ['Krishna Nagar', 'कृष्णा नगर', 64338],
+        ['East Azad Nagar', 'ईस्ट आज़ाद नगर', 65291],
+        ['Welcome', 'वेलकम', 66560],
+        ['Jaffrabad', 'जाफ़राबाद', 68004],
+        ['Maujpur - Babarpur', 'मौजपुर - बाबरपुर', 69347],
+        ['Gokulpuri', 'गोकुलपुरी', 70907],
+        ['Johri Enclave', 'जोहरी एन्क्लेव', 72380],
+        ['Shiv Vihar', 'शिव विहार', 73490],
+      ]),
+      909,
+    ),
+  },
+
+  // Magenta Line, Krishna Park Extension → Botanical Garden: 26 stations, 40.3 km
+  'dm-magenta': {
+    ...route(
+      'dm-magenta',
+      'Magenta Line',
+      'मैजेंटा लाइन',
+      { accent: '#c0177a', livery: '#c0177a', soft: '#edabd2', ink: '#ffffff' },
+      at([
+        ['Krishna Park Extension', 'कृष्णा पार्क एक्सटेंशन', 0, U],
+        ['Janakpuri West', 'जनकपुरी पश्चिम', 1538, U],
+        ['Dabri Mor - Janakpuri South', 'डाबरी मोड़ - जनकपुरी साउथ', 3430, U],
+        ['Dashrathpuri', 'दशरथपुरी', 5232, U],
+        ['Palam', 'पालम', 6763, U],
+        ['Sadar Bazar Cantonment', 'सदर बाज़ार छावनी', 10608],
+        ['Terminal 1-IGI Airport', 'टर्मिनल 1 - आईजीआई एयरपोर्ट', 12617, U],
+        ['Shankar Vihar', 'शंकर विहार', 14660],
+        ['Vasant Vihar', 'वसन्त विहार', 16971, U],
+        ['Munirka', 'मुनिरका', 18417, U],
+        ['R. K. Puram', 'आर के पुरम', 19955, U],
+        ['IIT', 'आईआईटी', 21025, U],
+        ['Hauz Khas', 'हौज़ ख़ास', 22499, U],
+        ['Panchsheel Park', 'पंचशील पार्क', 24081, U],
+        ['Chirag Delhi', 'चिराग दिल्ली', 25178, U],
+        ['Greater Kailash', 'ग्रेटर कैलाश', 26125, U],
+        ['Nehru Enclave', 'नेहरू एन्क्लेव', 27650, U],
+        ['Kalkaji Mandir', 'कालकाजी मंदिर', 28652, U],
+        ['Okhla NSIC', 'ओखला एनएसआईसी', 29540],
+        ['Sukhdev Vihar', 'सुखदेव विहार', 30873],
+        ['Jamia Millia Islamia', 'जामिया मिल्लिया इस्लामिया', 32169],
+        ['Okhla Vihar', 'ओखला विहार', 32832],
+        ['Jasola Vihar Shaheen Bagh', 'जसोला विहार शाहीन बाग़', 34853],
+        ['Kalindi Kunj', 'कालिन्दी कुंज', 36407],
+        ['Okhla Bird Sanctuary', 'ओखला बर्ड सैंक्चुअरी', 38210],
+        ['Botanical Garden', 'बॉटेनिकल गार्डन', 40260],
+      ]),
+      910,
+    ),
+    group: DM_MAGENTA,
+  },
+
+  // Magenta Line (Majlis Park), Majlis Park → Deepali Chowk: 7 stations, 9.9 km
+  'dm-magenta-north': {
+    ...route(
+      'dm-magenta-north',
+      'Magenta Line (Majlis Park)',
+      'मैजेंटा लाइन (मजलिस पार्क)',
+      { accent: '#c0177a', livery: '#c0177a', soft: '#edabd2', ink: '#ffffff' },
+      at([
+        ['Majlis Park', 'मजलिस पार्क', 0],
+        ['Bhalaswa', 'भलस्वा', 2081],
+        ['Haiderpur Badli Mor', 'हैदरपुर बादली मोड़', 4162],
+        ['Haiderpur Village', 'हैदरपुर गांव', 5602],
+        ['Uttari Pitampura-Prashant Vihar', 'उत्तरी पीतमपुरा - प्रशांत विहार', 7041],
+        ['Madhuban Chowk', 'मधुबन चौक', 8481],
+        ['Deepali Chowk', 'दीपाली चौक', 9920],
+      ]),
+      911,
+    ),
+    group: DM_MAGENTA,
+  },
+
+  // Grey Line, Dwarka-Kakrola → Dhansa Bus Stand: 4 stations, 5.2 km
+  'dm-grey': {
+    ...route(
+      'dm-grey',
+      'Grey Line',
+      'ग्रे लाइन',
+      { accent: '#8a939b', livery: '#8a939b', soft: '#d3d8dc', ink: '#ffffff' },
+      at([
+        ['Dwarka-Kakrola', 'द्वारका-ककरोला', 0],
+        ['Nangli', 'नंगली', 1454],
+        ['Najafgarh', 'नजफ़गढ़', 4264, U],
+        ['Dhansa Bus Stand', 'ढांसा बस स्टैंड', 5190, U],
+      ]),
+      912,
+    ),
+  },
+}
+
+const DEL_DEPOTS: Record<DelLineId, Depot[]> = {
+  'dm-red': [{ name: 'Shastri Park Depot', local: 'शास्त्री पार्क डिपो', near: 'Shastri Park' }],
+  'dm-yellow': [{ name: 'Siraspur Depot', local: 'सिरसपुर डिपो', near: 'Samaypur Badli' }, { name: 'Khyber Pass Depot', local: 'ख़ैबर पास डिपो', near: 'Vidhan Sabha' }, { name: 'Sultanpur Depot', local: 'सुल्तानपुर डिपो', near: 'Sultanpur' }],
+  'dm-blue': [{ name: 'Najafgarh Depot', local: 'नजफ़गढ़ डिपो', near: 'Dwarka-Kakrola' }, { name: 'Yamuna Bank Depot', local: 'यमुना बैंक डिपो', near: 'Yamuna Bank' }],
+  'dm-blue-vaishali': [{ name: 'Yamuna Bank Depot', local: 'यमुना बैंक डिपो', near: '' }],
+  'dm-green': [{ name: 'Mundka Depot', local: 'मुण्डका डिपो', near: 'Mundka' }, { name: 'Bahadurgarh Depot', local: 'बहादुरगढ़ डिपो', near: 'Bahadurgarh City' }],
+  'dm-green-kirti': [{ name: 'Mundka Depot', local: 'मुण्डका डिपो', near: '' }],
+  'dm-violet': [{ name: 'Sarita Vihar Depot', local: 'सरिता विहार डिपो', near: 'Mohan Estate' }, { name: 'Ajronda Depot', local: 'अजरौन्दा डिपो', near: 'Neelam Chowk Ajronda' }],
+  'dm-airport': [{ name: 'Dwarka Depot', local: 'द्वारका डिपो', near: 'Dwarka Sector 21' }],
+  'dm-pink': [{ name: 'Mukundpur Depot', local: 'मुकुंदपुर डिपो', near: 'Majlis Park' }, { name: 'Vinod Nagar Depot', local: 'विनोद नगर डिपो', near: 'East Vinod Nagar - Mayur Vihar II' }],
+  'dm-magenta': [{ name: 'Kalindi Kunj Depot', local: 'कालिन्दी कुंज डिपो', near: 'Jasola Vihar Shaheen Bagh' }],
+  'dm-magenta-north': [{ name: 'Mukundpur Depot', local: 'मुकुंदपुर डिपो', near: 'Majlis Park' }],
+  'dm-grey': [{ name: 'Najafgarh Depot', local: 'नजफ़गढ़ डिपो', near: 'Nangli' }],
+}
+
+// Kochi Metro, after its Wikipedia articles: elevated throughout. The Blue Line's stations are at their
+// published distances (the last three from the lengths of their sections). The Pink Line is still being
+// built (due in 2027) and only its length is published, so its stations are spread over it; it is to
+// borrow the Blue Line's trains. The platforms here are longer than Kochi's own (70 m).
+
+/** KMRL's teal: the cab ends and the bands along every train */
+export const KMRL_TEAL = '#0b8f92'
+
+const KOC_LINES: Record<KocLineId, LineDef> = {
+  // Blue Line, Aluva → Tripunithura Terminal: 25 stations, 28.1 km of track, 27.5 km between the end stations
+  'koc-blue': route(
+    'koc-blue',
+    'Blue Line',
+    'ബ്ലൂ ലൈൻ',
+    { accent: '#08848b', livery: KMRL_TEAL, soft: '#9fd8da', ink: '#ffffff' },
+    at([
+      ['Aluva', 'ആലുവ', 0],
+      ['Pulinchodu', 'പുളിഞ്ചോട്', 1729],
+      ['Companypady', 'കമ്പനിപ്പടി', 2698],
+      ['Ambattukavu', 'അമ്പാട്ടുകാവ്', 3681],
+      ['Muttom', 'മുട്ടം', 4618],
+      ['Kalamassery', 'കളമശ്ശേരി', 6670],
+      ['Cochin University', 'കൊച്ചിൻ യൂണിവേഴ്‌സിറ്റി', 8049],
+      ['Pathadipalam', 'പത്തടിപ്പാലം', 9296],
+      ['Edapally', 'ഇടപ്പള്ളി', 10689],
+      ['Changampuzha Park', 'ചങ്ങമ്പുഴ പാർക്ക്', 11990],
+      ['Palarivattom', 'പാലാരിവട്ടം', 12998],
+      ['J. L. N. Stadium', 'ജെ. എൽ. എൻ സ്റ്റേഡിയം', 14119],
+      ['Kaloor', 'കലൂർ', 15152],
+      ['Town Hall', 'ടൗണ്‍ ഹാൾ', 15625],
+      ['M. G. Road', 'എം. ജി. റോഡ്', 16828],
+      ["Maharaja's College", 'മഹാരാജാസ് കോളേജ്', 18002],
+      ['Ernakulam South', 'എറണാകുളം സൗത്ത്', 18858],
+      ['Kadavanthra', 'കടവന്ത്ര', 20043],
+      ['Elamkulam', 'എളംകുളം', 21197],
+      ['Vyttila', 'വൈറ്റില', 22636],
+      ['Thaikoodam', 'തൈക്കൂടം', 23660],
+      ['Pettah', 'പേട്ട', 24843],
+      ['Vadakkekotta', 'വടക്കേക്കോട്ട', 25518],
+      ['SN Junction', 'എസ്.എൻ ജംഗ്ഷൻ', 26193],
+      ['Tripunithura Terminal', 'തൃപ്പൂണിത്തുറ ടെർമിനൽ', 27543],
+    ]),
+    921,
+  ),
+
+  // Pink Line, J. L. N. Stadium → Smart City: 12 stations, 11.2 km, under construction
+  'koc-pink': line(
+    'koc-pink',
+    'Pink Line',
+    'പിങ്ക് ലൈൻ',
+    { accent: '#f0288f', livery: KMRL_TEAL, soft: '#fbb5d8', ink: '#ffffff' },
+    [
+      ['J. L. N. Stadium', 'ജെ. എൽ. എൻ സ്റ്റേഡിയം'],
+      ['Palarivattom Junction', 'പാലാരിവട്ടം ജംഗ്ഷൻ'],
+      ['Palarivattom Bypass', 'പാലാരിവട്ടം ബൈപാസ്'],
+      ['Chembumukku', 'ചെമ്പുമുക്ക്'],
+      ['Vazhakkala', 'വാഴക്കാല'],
+      ['Padamugal', 'പദമുഗൾ'],
+      ['Kakkanad Junction', 'കാക്കനാട് ജംഗ്ഷൻ'],
+      ['Cochin SEZ', 'കൊച്ചി എസ്.ഇ.സെഡ്'],
+      ['Chittethukara', 'ചിറ്റേത്തുകര'],
+      ['KINFRA Park', 'കിൻഫ്ര പാർക്ക്'],
+      ['Infopark', 'ഇൻഫോപാർക്ക്'],
+      ['Smart City', 'സ്മാർട്ട് സിറ്റി'],
+    ],
+    11200,
+    923,
+  ),
+}
+
+const KOC_DEPOTS: Record<KocLineId, Depot[]> = {
+  'koc-blue': [{ name: 'Muttom Depot', local: 'മുട്ടം ഡിപ്പോ', near: 'Muttom' }],
+  'koc-pink': [{ name: 'Muttom Depot', local: 'മുട്ടം ഡിപ്പോ', near: '' }],
+}
+
+// Kochi Water Metro, after its Wikipedia article: the six routes running, at their published lengths. Where a
+// route calls on the way (Willingdon Island, Bolgatty, Mulavukad North, Cheranallur) the distances between
+// are estimates; so are the widths of the water and what stands along it. Boats turn round at each end.
+
+/** The boats' own blue-green */
+const KWM_TEAL = '#0c8aa6'
+
+/** Easy bends all the way along, well apart from the jetties: a boat needs no limits or signals for them */
+function ferry(id: KwmLineId | MwmLineId, name: string, local: string, accent: string, soft: string, stations: Station[], water: Shores, seed: number, livery = KWM_TEAL): LineDef {
+  const rnd = rng(seed)
+  const curves: Curve[] = []
+  let turn = rnd() < 0.5 ? 1 : -1
+  for (let i = 0; i + 1 < stations.length; i++) {
+    const a = stations[i].x + 150
+    const room = stations[i + 1].x - 150 - a
+    const n = Math.floor(room / 520)
+    for (let k = 0; k < n; k++) {
+      const from = Math.round(a + (room / n) * k)
+      curves.push({ from, to: from + 420, deg: turn * Math.round(6 + rnd() * 13) })
+      if (rnd() < 0.75) turn = -turn
+    }
+  }
+  return { id, name, local, accent, livery, soft, ink: '#ffffff', stations, curves, limits: [], signalsUp: [], signalsDown: [], depots: [], water }
+}
+
+const HIGH_COURT = 'ഹൈക്കോടതി'
+const OPEN_HARBOUR: Shores = { width: 170, city: 0.55, harbour: true }
+const KWM_LINES: Record<KwmLineId, LineDef> = {
+  'kwm-vypin': ferry('kwm-vypin', 'Vypin Route', 'വൈപ്പിൻ റൂട്ട്', '#0b7fa3', '#a9dcec', at([['High Court', HIGH_COURT, 0], ['Vypin', 'വൈപ്പിൻ', 3400]]), OPEN_HARBOUR, 931),
+  'kwm-fort': ferry('kwm-fort', 'Fort Kochi Route', 'ഫോർട്ട് കൊച്ചി റൂട്ട്', '#c2571b', '#f6cfb4', at([['High Court', HIGH_COURT, 0], ['Fort Kochi', 'ഫോർട്ട് കൊച്ചി', 3500]]), OPEN_HARBOUR, 932),
+  'kwm-mattancherry': ferry(
+    'kwm-mattancherry',
+    'Mattancherry Route',
+    'മട്ടാഞ്ചേരി റൂട്ട്',
+    '#8a3d8f',
+    '#e6c3e8',
+    at([['High Court', HIGH_COURT, 0], ['Willingdon Island', 'വെല്ലിംഗ്ഡണ്‍ അയലന്‍ഡ്‌', 2600], ['Mattancherry', 'മട്ടാഞ്ചേരി', 4000]]),
+    OPEN_HARBOUR,
+    933,
+  ),
+  'kwm-chittoor': ferry(
+    'kwm-chittoor',
+    'South Chittoor Route',
+    'സൗത്ത് ചിറ്റൂർ റൂട്ട്',
+    '#2f7d3a',
+    '#bfe3c0',
+    at([['High Court', HIGH_COURT, 0], ['Bolgatty', 'ബോൾഗാട്ടി', 1100], ['Mulavukad North', 'മുളവുകാട് നോർത്ത്', 4600], ['South Chittoor', 'സൗത്ത് ചിറ്റൂർ', 7000]]),
+    { width: 120, city: 0.25 },
+    934,
+  ),
+  'kwm-eloor': ferry(
+    'kwm-eloor',
+    'Eloor Route',
+    'ഏലൂർ റൂട്ട്',
+    '#a8324a',
+    '#f2bfc9',
+    at([['South Chittoor', 'സൗത്ത് ചിറ്റൂർ', 0], ['Cheranallur', 'ചേരാനല്ലൂർ', 3100], ['Eloor', 'ഏലൂർ', 5200]]),
+    { width: 90, city: 0.12 },
+    935,
+  ),
+  'kwm-kakkanad': ferry('kwm-kakkanad', 'Kakkanad Route', 'കാക്കനാട് റൂട്ട്', '#4a55b8', '#c9cef3', at([['Vyttila', 'വൈറ്റില', 0], ['Kakkanad', 'കാക്കനാട്', 5100]]), { width: 65, city: 0.2 }, 936),
+}
+
+// Mumbai Water Metro: planned, not built. Its Wikipedia article names no routes, so these are the first phase's as
+// the Maharashtra Maritime Board's 2026 tender was reported (Free Press Journal, Mumbai Live): six new ones, then
+// eight ferries running today that it would take over. No lengths or terminal sites are published: the distances
+// are estimates along the water between the places named. The jetties stand apart from the railway and metro
+// stations of the same names, so there are no changes between them.
+
+/** Navy, to tell Mumbai's boats from Kochi's */
+const MWM_NAVY = '#1f4f9e'
+const MWM_LINES: Record<MwmLineId, LineDef> = (() => {
+  /** The open harbour, the creeks lined with mangroves, and the quieter far shores */
+  const harbour: Shores = { width: 260, city: 0.7, harbour: true, kmh: 37 }
+  const creek: Shores = { width: 150, city: 0.55, mangroves: true, kmh: 37 }
+  const quiet: Shores = { width: 240, city: 0.08, harbour: true, mangroves: true, kmh: 37 }
+  const inlet: Shores = { width: 80, city: 0.25, mangroves: true, kmh: 37 }
+  const GATE: [string, string] = ['Gateway of India', 'गेटवे ऑफ इंडिया']
+  const NMIA: [string, string] = ['NMIA Terminal', 'नवी मुंबई विमानतळ']
+  const VASHI: [string, string] = ['Vashi Jetty', 'वाशी जेट्टी']
+  const BELAPUR: [string, string] = ['Belapur Jetty', 'बेलापूर जेट्टी']
+  const ELEPHANTA: [string, string] = ['Elephanta', 'घारापुरी']
+  const MANDWA: [string, string] = ['Mandwa', 'मांडवा']
+  let seed = 950
+  const go = (id: MwmLineId, name: string, local: string, accent: string, soft: string, water: Shores, ...list: [[string, string], number][]) =>
+    ferry(id, name, `${local} मार्ग`, accent, soft, at(list.map(([[n, l], x]) => [n, l, x])), water, seed++, MWM_NAVY)
+  return {
+    'mwm-airport': go('mwm-airport', 'Gateway–Airport Route', 'गेटवे–विमानतळ', '#1f4f9e', '#bcd0f0', harbour, [GATE, 0], [NMIA, 24500]),
+    'mwm-vashi': go('mwm-vashi', 'Gateway–Vashi Route', 'गेटवे–वाशी', '#b4402c', '#f3c6bd', harbour, [GATE, 0], [VASHI, 23000]),
+    'mwm-vashi-airport': go('mwm-vashi-airport', 'Vashi–Airport Route', 'वाशी–विमानतळ', '#7a3f98', '#dfc6ea', creek, [VASHI, 0], [NMIA, 13000]),
+    'mwm-belapur-airport': go('mwm-belapur-airport', 'Belapur–Airport Route', 'बेलापूर–विमानतळ', '#a06a00', '#f1dba8', creek, [BELAPUR, 0], [NMIA, 3000]),
+    'mwm-kalher': go('mwm-kalher', 'Kalher Route', 'काल्हेर', '#1c7c54', '#b9e2cf', inlet, [['Jessel Park', 'जेसल पार्क'], 0], [['Fountain', 'फाउंटन'], 4600], [['Gaimukh Jetty', 'गायमुख जेट्टी'], 8800], [['Nagla Bunder', 'नागला बंदर'], 10400], [['Nagale', 'नागले'], 12600], [['Kalher Jetty', 'काल्हेर जेट्टी'], 18500]),
+    'mwm-vasai': go('mwm-vasai', 'Vasai Route', 'वसई', '#c0395e', '#f4c3d1', creek, [['Vasai Jetty', 'वसई जेट्टी'], 0], [['Mira-Bhayandar', 'मीरा-भाईंदर'], 3600]),
+    'mwm-elephanta': go('mwm-elephanta', 'Elephanta Route', 'घारापुरी', '#5f6b1f', '#dde2b0', harbour, [GATE, 0], [ELEPHANTA, 11000]),
+    'mwm-mandwa': go('mwm-mandwa', 'Mandwa Route', 'मांडवा', '#0f7f8c', '#b5e0e5', quiet, [GATE, 0], [MANDWA, 15000]),
+    'mwm-wharf-mandwa': go('mwm-wharf-mandwa', 'Ferry Wharf–Mandwa Route', 'भाऊचा धक्का–मांडवा', '#8a4b2a', '#e8cdbd', quiet, [['New Ferry Wharf', 'भाऊचा धक्का'], 0], [MANDWA, 19000]),
+    'mwm-belapur-elephanta': go('mwm-belapur-elephanta', 'Belapur–Elephanta Route', 'बेलापूर–घारापुरी', '#50579c', '#cdd0ee', creek, [BELAPUR, 0], [ELEPHANTA, 13000]),
+    'mwm-nerul': go('mwm-nerul', 'Belapur–Nerul Route', 'बेलापूर–नेरुळ', '#2b8a3e', '#c0e6c7', creek, [BELAPUR, 0], [['Nerul Jetty', 'नेरुळ जेट्टी'], 3200]),
+    'mwm-esselworld': go('mwm-esselworld', 'Esselworld Route', 'एस्सेलवर्ल्ड', '#c2571b', '#f6cfb4', inlet, [['Borivali Jetty', 'बोरीवली जेट्टी'], 0], [['Esselworld', 'एस्सेलवर्ल्ड'], 1900]),
+    'mwm-manori': go('mwm-manori', 'Manori Route', 'मनोरी', '#99306f', '#efc3dd', inlet, [['Marve', 'मार्वे'], 0], [['Manori', 'मनोरी'], 1300]),
+    'mwm-madh': go('mwm-madh', 'Madh Route', 'मढ', '#46606e', '#cbd8de', inlet, [['Versova Jetty', 'वर्सोवा जेट्टी'], 0], [['Madh', 'मढ'], 800]),
+  }
+})()
+
+// Gurugram Metro, after its Wikipedia articles: elevated throughout. The Rapid Metro's stations are placed by their
+// coordinates (north of Sikanderpur stretched to allow for the bends). The real trains go round a one-way
+// single-track loop from Phase 2 by Phase 3 and back; here the line ends at Phase 3 and they return the same way.
+// Line 2 is being built, and only its length is published, so its stations are spread over it.
+
+/** The blue of the Rapid Metro's silver and blue trains */
+const RMG_BLUE = '#1f63b5'
+const GGN_LINE2 = { name: 'Gurugram Line 2', local: 'गुरुग्राम लाइन 2' }
+const GGN_BUILDING = 'Under construction: not open yet. Station spacing is estimated.'
+const GGN_LINES: Record<GgnLineId, LineDef> = {
+  // Rapid Metro, Sector 55-56 → Phase 3: 11 stations, 12.85 km of track with the loop
+  'gg-rapid': route(
+    'gg-rapid',
+    'Rapid Metro',
+    'रैपिड मेट्रो',
+    { accent: RMG_BLUE, livery: RMG_BLUE, soft: '#b3d0f0', ink: '#ffffff' },
+    at([
+      ['Sector 55-56', 'सैक्टर ५५-५६', 0],
+      ['Sector 54 Chowk', 'सैक्टर ५४ चौक', 1070],
+      ['Sector 53-54', 'सैक्टर ५३-५४', 2620],
+      ['Sector 42-43', 'सैक्टर ४२-४३', 3890],
+      ['Phase 1', 'फ़ेस १', 5470],
+      ['Sikanderpur', 'सिकंदरपुर', 6560],
+      ['Phase 2', 'फ़ेस २', 7370],
+      ['Belvedere Towers', 'बेल्वेडियर टावर्स', 8120],
+      ['Cyber City', 'साइबर सिटी', 8930],
+      ['Moulsari Avenue', 'मौलसरी एवेन्यू', 9640],
+      ['Phase 3', 'फ़ेस ३', 10560],
+    ]),
+    971,
+  ),
+
+  // Line 2, Millennium City Centre → Cyber City: 26 stations, 26.65 km
+  'gg-line2': {
+    ...line(
+      'gg-line2',
+      GGN_LINE2.name,
+      GGN_LINE2.local,
+      { accent: '#0c8a6d', livery: RMG_BLUE, soft: '#aee0d2', ink: '#ffffff' },
+      [
+        ['Millennium City Centre Gurugram', 'मिलेनियम सिटी सेंटर गुरुग्राम'],
+        ['Sector 45', 'सेक्टर 45'],
+        ['Sector 46', 'सेक्टर 46'],
+        ['Sector 47', 'सेक्टर 47'],
+        ['Subhash Chowk', 'सुभाष चौक'],
+        ['Sector 48', 'सेक्टर 48'],
+        ['Sector 33', 'सेक्टर 33'],
+        ['Hero Honda Chowk', 'हीरो होंडा चौक'],
+        ['Udyog Vihar Phase 6', 'उद्योग विहार फेज़ 6'],
+        ['Sector 10', 'सेक्टर 10'],
+        ['Sector 37', 'सेक्टर 37'],
+        ['Basai', 'बसई'],
+        ['Sector 9', 'सेक्टर 9'],
+        ['Sector 7', 'सेक्टर 7'],
+        ['Sector 4', 'सेक्टर 4'],
+        ['Sector 5', 'सेक्टर 5'],
+        ['Ashok Vihar', 'अशोक विहार'],
+        ['Sector 3', 'सेक्टर 3'],
+        ['Bajghera Road', 'बजघेड़ा रोड'],
+        ['Palam Vihar Extension', 'पालम विहार एक्सटेंशन'],
+        ['Palam Vihar', 'पालम विहार'],
+        ['Sector 23A', 'सेक्टर 23ए'],
+        ['Sector 22', 'सेक्टर 22'],
+        ['Udyog Vihar Phase 4', 'उद्योग विहार फेज़ 4'],
+        ['Udyog Vihar Phase 5', 'उद्योग विहार फेज़ 5'],
+        ['Cyber City', 'साइबर सिटी'],
+      ],
+      26650,
+      973,
+    ),
+    group: GGN_LINE2,
+    status: GGN_BUILDING,
+  },
+
+  // its spur to the Dwarka Expressway, Basai → Sector 101: 1.85 km
+  'gg-spur': {
+    ...route(
+      'gg-spur',
+      'Line 2 (Sector 101 spur)',
+      'लाइन 2 (सेक्टर 101)',
+      { accent: '#0c8a6d', livery: RMG_BLUE, soft: '#aee0d2', ink: '#ffffff' },
+      at([['Basai', 'बसई', 0], ['Sector 101', 'सेक्टर 101', 1850]]),
+      975,
+    ),
+    group: GGN_LINE2,
+    status: 'Under construction: not open yet.',
+  },
+}
+const GGN_DEPOTS: Record<GgnLineId, Depot[]> = {
+  'gg-rapid': [{ name: 'Rapid Metro Depot', local: 'रैपिड मेट्रो डिपो', near: 'Sector 55-56' }],
+  'gg-line2': [{ name: 'Sector 33 Depot', local: 'सेक्टर 33 डिपो', near: 'Sector 33' }],
+  'gg-spur': [{ name: 'Sector 33 Depot', local: 'सेक्टर 33 डिपो', near: '' }],
+}
+
+// Kolkata Metro, after its Wikipedia articles: distances from the station tables (the Yellow Line's by coordinates,
+// scaled to its 6.77 km). Third rail throughout. Stations at ground level are built raised here.
+
+/** The blue of the ICF Medha trains; the band below it is red on every broad-gauge line */
+const KOL_BLUE = '#2458b8'
+const KOL_LINES: Record<KolLineId, LineDef> = {
+  // Blue Line, India's first metro: Dakshineswar → Kavi Subhash, 26 stations
+  'kk-blue': {
+    ...route('kk-blue', 'Blue Line', 'ব্লু লাইন', { accent: '#1c63b7', livery: KOL_BLUE, soft: '#b5d0ef', ink: '#ffffff' }, at([
+      ['Dakshineswar', 'দক্ষিণেশ্বর', 0],
+      ['Baranagar', 'বরানগর', 1759],
+      ['Noapara', 'নোয়াপাড়া', 4139],
+      ['Dum Dum', 'দমদম', 6230],
+      ['Belgachia', 'বেলগাছিয়া', 8381, 1],
+      ['Shyambazar', 'শ্যামবাজার', 10006, 1],
+      ['Shobhabazar Sutanuti', 'শোভাবাজার সুতানুটি', 10935, 1],
+      ['Girish Park', 'গিরিশ পার্ক', 11936, 1],
+      ['Mahatma Gandhi Road', 'মহাত্মা গান্ধী রোড', 12702, 1],
+      ['Central', 'সেন্ট্রাল', 13739, 1],
+      ['Chandni Chowk', 'চাঁদনি চক', 14337, 1],
+      ['Esplanade', 'এসপ্ল্যানেড', 15042, 1],
+      ['Park Street', 'পার্ক স্ট্রিট', 15850, 1],
+      ['Maidan', 'ময়দান', 17386, 1],
+      ['Rabindra Sadan', 'রবীন্দ্র সদন', 18401, 1],
+      ['Netaji Bhavan', 'নেতাজি ভবন', 19249, 1],
+      ['Jatin Das Park', 'যতীন দাস পার্ক', 20282, 1],
+      ['Kalighat', 'কালীঘাট', 20903, 1],
+      ['Rabindra Sarobar', 'রবীন্দ্র সরোবর', 22767, 1],
+      ['Mahanayak Uttam Kumar', 'মহানায়ক উত্তম কুমার', 24111],
+      ['Netaji', 'নেতাজি', 25925],
+      ['Masterda Surya Sen', 'মাস্টারদা সূর্য সেন', 27647],
+      ['Gitanjali', 'গীতাঞ্জলি', 28700],
+      ['Kavi Nazrul', 'কবি নজরুল', 29945],
+      ['Shahid Khudiram', 'শহিদ ক্ষুদিরাম', 31220],
+      ['Kavi Subhash', 'কবি সুভাষ', 32130],
+    ]), 981),
+    status: 'Kavi Subhash is closed for rebuilding: for now the real trains turn back at Shahid Khudiram.',
+  },
+  // Green Line, Howrah Maidan → Salt Lake Sector-V: 12 stations, under the Hooghly between Howrah and Mahakaran
+  'kk-green': {
+    ...route('kk-green', 'Green Line', 'গ্রিন লাইন', { accent: '#1f9a4c', livery: '#1f9a4c', soft: '#b4e2c3', ink: '#ffffff' }, at([
+      ['Howrah Maidan', 'হাওড়া ময়দান', 0, 1],
+      ['Howrah', 'হাওড়া', 1057, 1],
+      ['Mahakaran', 'মহাকরণ', 3263, 1],
+      ['Esplanade', 'এসপ্ল্যানেড', 4141, 1],
+      ['Sealdah', 'শিয়ালদহ', 6772, 1],
+      ['Phoolbagan', 'ফুলবাগান', 9077, 1],
+      ['Salt Lake Stadium', 'সল্টলেক স্টেডিয়াম', 10772],
+      ['Bengal Chemical', 'বেঙ্গল কেমিক্যাল', 11567],
+      ['City Center', 'সিটি সেন্টার', 12694],
+      ['Central Park', 'সেন্ট্রাল পার্ক', 13627],
+      ['Karunamoyee', 'করুণাময়ী', 14430],
+      ['Salt Lake Sector-V', 'সল্টলেক সেক্টর-৫', 15657],
+    ]), 983),
+    river: { from: 1900, to: 2420, name: 'the Hooghly River', local: 'হুগলি নদী' },
+  },
+  // Purple Line, Joka → Esplanade: open to Majerhat, the rest being built
+  'kk-purple': {
+    ...route('kk-purple', 'Purple Line', 'পার্পল লাইন', { accent: '#7b3fa0', livery: KOL_BLUE, soft: '#dcc4ea', ink: '#ffffff' }, at([
+      ['Joka', 'জোকা', 0],
+      ['Thakurpukur', 'ঠাকুরপুকুর', 1450],
+      ['Sakher Bazar', 'সখেরবাজার', 2670],
+      ['Behala Chowrasta', 'বেহালা চৌরাস্তা', 4120],
+      ['Behala Bazar', 'বেহালা বাজার', 5460],
+      ['Taratala', 'তারাতলা', 6490],
+      ['Majerhat', 'মাঝেরহাট', 7740],
+      ['Mominpur', 'মোমিনপুর', 8755],
+      ['Khidirpur', 'খিদিরপুর', 9870, 1],
+      ['Victoria', 'ভিক্টোরিয়া', 12025, 1],
+      ['Park Street', 'পার্ক স্ট্রিট', 13290, 1],
+      ['Esplanade', 'এসপ্ল্যানেড', 14215, 1],
+    ]), 985),
+    status: 'Open from Joka to Majerhat. The rest is under construction.',
+  },
+  // Orange Line, Kavi Subhash → Jai Hind (the airport): open to Beleghata, the rest being built or on trial
+  'kk-orange': {
+    ...route('kk-orange', 'Orange Line', 'অরেঞ্জ লাইন', { accent: '#e8701a', livery: KOL_BLUE, soft: '#f9d3b4', ink: '#ffffff' }, at([
+      ['Kavi Subhash', 'কবি সুভাষ', 0],
+      ['Satyajit Ray', 'সত্যজিৎ রায়', 1890],
+      ['Jyotirindra Nandi', 'জ্যোতিরিন্দ্র নন্দী', 3280],
+      ['Kavi Sukanta', 'কবি সুকান্ত', 4350],
+      ['Hemanta Mukhopadhyay', 'হেমন্ত মুখোপাধ্যায়', 5400],
+      ['VIP Bazar', 'ভি আই পি বাজার', 6680],
+      ['Ritwik Ghatak', 'ঋত্বিক ঘটক', 7600],
+      ['Barun Sengupta', 'বরুণ সেনগুপ্ত', 8850],
+      ['Beleghata', 'বেলেঘাটা', 9790],
+      ['Gour Kishore Ghosh', 'গৌর কিশোর ঘোষ', 11460],
+      ['Nalban', 'নলবন', 12960],
+      ['IT Centre', 'আই টি সেন্টার', 14250],
+      ['Nabadiganta', 'নবদিগন্ত', 15380],
+      ['Nazrul Tirtha', 'নজরুল তীর্থ', 16780],
+      ['Swapnabhor', 'স্বপ্ন ভোর', 17770],
+      ['Biswa Bangla Convention Centre', 'বিশ্ব বাংলা কনভেনশন সেন্টার', 19070],
+      ['Shiksha Tirtha', 'শিক্ষা তীর্থ', 19990],
+      ["Mother's Wax Museum", 'মাদার্স ওয়াক্স মিউজিয়াম', 21370],
+      ['Eco Park', 'ইকো পার্ক', 22390],
+      ['Mangaldeep', 'মঙ্গলদীপ', 23700],
+      ['City Centre-2', 'সিটি সেন্টার-২', 24460],
+      ['Chinar Park', 'চিনার পার্ক', 25370],
+      ['VIP Road', 'ভি আই পি রোড', 27030],
+      ['Jai Hind', 'জয় হিন্দ', 28900, 1],
+    ]), 987),
+    status: 'Open from Kavi Subhash to Beleghata. The rest is under construction or on trial.',
+  },
+  // Yellow Line, Noapara → Jai Hind (the airport): 4 stations
+  'kk-yellow': {
+    ...route('kk-yellow', 'Yellow Line', 'ইয়েলো লাইন', { accent: '#f2c318', livery: KOL_BLUE, soft: '#fbeaa6', ink: '#1b1b1b' }, at([
+      ['Noapara', 'নোয়াপাড়া', 0],
+      ['Dum Dum Cantonment', 'দমদম ক্যান্টনমেন্ট', 2800],
+      ['Jessore Road', 'যশোহর রোড', 5365],
+      ['Jai Hind', 'জয় হিন্দ', 6770, 1],
+    ]), 989),
+  },
+  // Pink Line, Baranagar → Mangal Pandey (Barrackpore): approved, not begun
+  'kk-pink': {
+    ...route('kk-pink', 'Pink Line', 'পিঙ্ক লাইন', { accent: '#e0569a', livery: KOL_BLUE, soft: '#f7cade', ink: '#ffffff' }, at([
+      ['Baranagar', 'বরানগর', 0],
+      ['Krishna Kali', 'কৃষ্ণকলি', 1200],
+      ['Acharya Prafulla Chandra', 'আচার্য প্রফুল্ল চন্দ্র', 2800],
+      ['Gandhi Ashram', 'গান্ধী আশ্রম', 4200],
+      ['Sarat Chandra', 'শরৎ চন্দ্র', 5400],
+      ['Subhas Nagar', 'সুভাষ নগর', 6500],
+      ['Rishi Bankim', 'ঋষি বঙ্কিম', 7900],
+      ['Dr. Rajendra Prasad', 'ড. রাজেন্দ্র প্রসাদ', 8800],
+      ['Shah Nawaz Khan', 'শাহ নওয়াজ খান', 10100],
+      ['Anukul Thakur', 'অনুকূল ঠাকুর', 11400],
+      ['Mangal Pandey', 'মঙ্গল পাণ্ডে', 12400],
+    ]), 991),
+    status: 'Approved, but not built.',
+  },
+}
+const NEW_GARIA = { name: 'New Garia Depot', local: 'নিউ গড়িয়া ডিপো' }
+const NOAPARA = { name: 'Noapara Depot', local: 'নোয়াপাড়া ডিপো' }
+const KOL_DEPOTS: Record<KolLineId, Depot[]> = {
+  'kk-blue': [
+    { ...NOAPARA, near: 'Noapara' },
+    { name: 'Tollygunge Depot', local: 'টালিগঞ্জ ডিপো', near: 'Mahanayak Uttam Kumar' },
+    { ...NEW_GARIA, near: 'Kavi Subhash' },
+  ],
+  'kk-green': [{ name: 'Central Park Depot', local: 'সেন্ট্রাল পার্ক ডিপো', near: 'Central Park' }],
+  'kk-purple': [{ name: 'Joka Depot', local: 'জোকা ডিপো', near: 'Joka' }],
+  'kk-orange': [{ ...NEW_GARIA, near: 'Kavi Subhash' }],
+  'kk-yellow': [{ ...NOAPARA, near: '' }],
+  'kk-pink': [],
+}
+
 const ALL_LINES: Line[] = [
   ...Object.values(BLR_LINES).map((l): Line => ({ ...l, city: 'blr', depots: BLR_DEPOTS[l.id as BlrLineId] })),
   ...Object.values(CHN_LINES).map((l): Line => ({ ...l, city: 'chn', depots: CHN_DEPOTS[l.id as ChnLineId] })),
@@ -1922,6 +2849,12 @@ const ALL_LINES: Line[] = [
   ...Object.values(MUM_LINES).map((l): Line => ({ ...l, city: 'mum', depots: MUM_DEPOTS[l.id as MumLineId] })),
   { ...MONO_LINE, city: 'mno', depots: [{ name: 'Wadala Depot', local: 'वडाळा डेपो', near: 'Wadala Depot' }] },
   ...Object.values(MBS_LINES).map((l): Line => ({ ...l, city: 'mbs', depots: MBS_DEPOTS[l.id as MbsLineId] })),
+  ...Object.values(DEL_LINES).map((l): Line => ({ ...l, city: 'del', depots: DEL_DEPOTS[l.id as DelLineId] })),
+  ...Object.values(KOL_LINES).map((l): Line => ({ ...l, city: 'kol', depots: KOL_DEPOTS[l.id as KolLineId] })),
+  ...Object.values(KOC_LINES).map((l): Line => ({ ...l, city: 'koc', depots: KOC_DEPOTS[l.id as KocLineId] })),
+  ...Object.values(KWM_LINES).map((l): Line => ({ ...l, city: 'kwm' })),
+  ...Object.values(MWM_LINES).map((l): Line => ({ ...l, city: 'mwm' })),
+  ...Object.values(GGN_LINES).map((l): Line => ({ ...l, city: 'ggn', depots: GGN_DEPOTS[l.id as GgnLineId] })),
 ]
 
 /**
@@ -1929,6 +2862,7 @@ const ALL_LINES: Line[] = [
  * they connect with, and the Mumbai Metro stations that are joined but named differently on each line
  */
 const SAME_STATION: [string, string][] = [
+  ['Salt Lake Sector-V', 'IT Centre'],
   ['Moore Market Complex', 'Puratchi Thalaivar Dr. M.G.R. Central'],
   ['Chennai Egmore', 'Egmore'],
   ['Washermanpet', 'Washermenpet'],
@@ -1969,6 +2903,8 @@ const SAME_STATION: [string, string][] = [
   ['Tilak Nagar', 'Lokmanya Tilak Terminus'],
   ['Kalyan Junction', 'Kalyan Railway Station'],
   ['Bhiwandi Road', 'Anjur Phata'],
+  // Delhi: joined by a skywalk
+  ['Dhaula Kuan', 'Durgabai Deshmukh South Campus'],
 ]
 /** Are these the same station (one name, or an interchange between networks)? */
 export function sameStation(a: string, b: string) {
@@ -2061,10 +2997,39 @@ export function setLine(id: LineId) {
   CITY = CITIES[LINE.city]
   CARS = LINE.cars ?? CITY.cars
   TRAIN_LEN = CARS * CAR_LEN + (CARS - 1) * CAR_GAP
+  const water = !!LINE.water
+  LINE_MAX = LINE.water ? (LINE.water.kmh ?? 19) : 80
+  OOS_MAX = LINE.water ? LINE_MAX + 21 : 150
+  DOOR_OFFSETS = water ? BOAT_DOORS : TRAIN_DOORS
+  PLATFORM_FROM = water ? -34 : -140
+  PLATFORM_TO = water ? 6 : 10
   STATIONS = LINE.stations
   LAST = STATIONS.length - 1
   LIMIT_ZONES = LINE.limits
   SIGNAL_POSITIONS = LINE.signalsUp
   SIGNAL_POSITIONS_DOWN = LINE.signalsDown
   CURVES = LINE.curves
+}
+
+const BOAT_WORDS: [RegExp, string][] = [
+  [/\btrain(s?)\b/g, 'boat$1'],
+  [/\bTrain(s?)\b/g, 'Boat$1'],
+  [/\bstation(s?)\b/g, 'terminal$1'],
+  [/\bStation(s?)\b/g, 'Terminal$1'],
+  [/\bplatform\b/g, 'jetty'],
+  [/\bcoach\b/g, 'cabin'],
+  [/\bchanges ends\b/g, 'turns round'],
+  [/\bchange ends\b/g, 'turn round'],
+  [/\bChange ends\b/g, 'Turn round'],
+  [/\bChanged ends\b/g, 'Turned round'],
+  [/\bChanging ends\b/g, 'Turning round'],
+  [/\bend of the line\b/g, 'end of the route'],
+]
+/** Text for the player, or HTML (its tags are left alone): on the Water Metros, about boats and terminals instead of trains and stations */
+export function words(s: string): string {
+  if (!LINE.water) return s
+  return s
+    .split(/(<[^>]*>)/)
+    .map((part, i) => (i % 2 ? part : BOAT_WORDS.reduce((t, [a, b]) => t.replace(a, b), part)))
+    .join('')
 }
