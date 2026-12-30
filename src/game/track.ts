@@ -1,10 +1,14 @@
 import * as THREE from 'three'
-import { CURVES } from './data'
+import { CURVES, STATIONS, type Curve, type Dir } from './data'
 
 // The world is modelled along a straight line (x = sideways, z = -distance). At draw time every
 // vertex is bent onto the real, curving centreline: a point at distance s and sideways offset x
 // lands at C(s) + x·R(s), where C is the centreline and R its rightward normal. The same mapping
 // runs in JS for the camera and the sun, and in GLSL (patched into three's shader chunks) for meshes.
+//
+// Distances are measured from the end the train set out from. Running back down the line the world is
+// turned round, so the bends come in the opposite order and turn the opposite way: both runs' bends are
+// worked out, and setTrackDir() picks the one in use.
 
 interface Seg {
   s: number // start distance
@@ -14,9 +18,9 @@ interface Seg {
   z: number
 }
 
-function buildSegs(): Seg[] {
+function buildSegs(curves: Curve[]): Seg[] {
   const segs: Seg[] = [{ s: 0, k: 0, a: 0, x: 0, z: 0 }]
-  const sorted = [...CURVES].sort((p, q) => p.from - q.from)
+  const sorted = [...curves].sort((p, q) => p.from - q.from)
   for (const c of sorted) {
     segs.push({ s: c.from, k: (c.deg * Math.PI) / 180 / (c.to - c.from), a: 0, x: 0, z: 0 })
     segs.push({ s: c.to, k: 0, a: 0, x: 0, z: 0 })
@@ -36,8 +40,25 @@ function centre(p: Seg, s: number) {
   return { a, x: p.x + (Math.cos(a) - Math.cos(p.a)) / p.k, z: p.z - (Math.sin(a) - Math.sin(p.a)) / p.k }
 }
 
-/** The bends of the line being played: rebuilt by installTrackBend() when the line changes */
-let SEGS = buildSegs()
+/** The same bends as met running down: measured from the last station, and turning the other way */
+function reversed(curves: Curve[]): Curve[] {
+  const end = STATIONS[STATIONS.length - 1].x
+  return curves.map((c) => ({ from: end - c.to, to: end - c.from, deg: -c.deg }))
+}
+
+/** The bends of the line being played, running up and running down: rebuilt by installTrackBend() when the line changes */
+let UP = buildSegs(CURVES)
+let DOWN = buildSegs(reversed(CURVES))
+let SEGS = UP
+
+/** 1 running up, -1 running down. Every material shares this one array: three copies a uniform's typed array by reference */
+const trackDir = new Float32Array([1])
+
+/** Bend the world for a train running this way */
+export function setTrackDir(dir: Dir) {
+  trackDir[0] = dir
+  SEGS = dir > 0 ? UP : DOWN
+}
 
 function segAt(s: number) {
   let i = 0
@@ -63,16 +84,19 @@ export function bend(v: THREE.Vector3, out = new THREE.Vector3()) {
 const f = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : String(n))
 const arr = (name: string, vals: number[]) => `const float ${name}[${vals.length}] = float[${vals.length}](${vals.map(f).join(', ')});`
 
-const glsl = () => /* glsl */ `
-#define TRACK_N ${SEGS.length}
-${arr('TRACK_S', SEGS.map((p) => p.s))}
-${arr('TRACK_K', SEGS.map((p) => p.k))}
-${arr('TRACK_A', SEGS.map((p) => p.a))}
-${arr('TRACK_X', SEGS.map((p) => p.x))}
-${arr('TRACK_Z', SEGS.map((p) => p.z))}
+// the bends running up, then those running down
+const glsl = (both = [...UP, ...DOWN]) => /* glsl */ `
+uniform float trackDir[1];
+#define TRACK_N ${UP.length}
+${arr('TRACK_S', both.map((p) => p.s))}
+${arr('TRACK_K', both.map((p) => p.k))}
+${arr('TRACK_A', both.map((p) => p.a))}
+${arr('TRACK_X', both.map((p) => p.x))}
+${arr('TRACK_Z', both.map((p) => p.z))}
 int trackSeg(float s) {
-  int i = 0;
-  for (int j = 1; j < TRACK_N; j++) if (s >= TRACK_S[j]) i = j;
+  int first = trackDir[0] < 0.0 ? TRACK_N : 0;
+  int i = first;
+  for (int j = 1; j < TRACK_N; j++) if (s >= TRACK_S[first + j]) i = first + j;
   return i;
 }
 float trackAngle(float s) {
@@ -101,7 +125,10 @@ let original: Record<string, string> | null = null
  * compiles its shaders with them).
  */
 export function installTrackBend() {
-  SEGS = buildSegs()
+  UP = buildSegs(CURVES)
+  DOWN = buildSegs(reversed(CURVES))
+  setTrackDir(1)
+  for (const s of Object.values(THREE.ShaderLib)) s.uniforms.trackDir = { value: trackDir }
   const C = THREE.ShaderChunk as Record<string, string>
   const names = ['common', 'project_vertex', 'worldpos_vertex', 'defaultnormal_vertex']
   if (!original) original = Object.fromEntries(names.map((n) => [n, C[n]]))

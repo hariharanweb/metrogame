@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { mergeStatic, meshesUnder } from './merge'
 import { distToStop, effectiveNotch, leverOf, type Game, type Person } from './engine'
-import { bend, installTrackBend, trackAngle } from './track'
+import { bend, installTrackBend, setTrackDir, trackAngle } from './track'
 import { bakeEnvironment, FrameRenderer, HAZE, SUN_COLOR, SUN_DIR, SUN_INTENSITY, SKY_LIGHT, type Quality } from './light'
 import { MetroFactory, TOP, type MetroCar, type Style } from './metro'
 import { BoatFactory } from './boat'
@@ -3347,6 +3347,7 @@ export class World3D {
     // running down, turn the line round: the down track comes to x = 0 and the far end comes first
     if (this.rootDir !== g.dir) {
       this.rootDir = g.dir
+      setTrackDir(g.dir)
       this.turns++
       this.root.rotation.y = g.dir > 0 ? 0 : Math.PI
       this.root.position.set(g.dir > 0 ? 0 : OTHER_X, 0, g.dir > 0 ? 0 : -STATIONS[STATIONS.length - 1].x)
