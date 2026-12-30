@@ -121,7 +121,7 @@ export class Phone {
     for (const ev of ['keydown', 'keyup'] as const)
       this.el.addEventListener(ev, (e) => {
         const t = e.target as HTMLElement
-        if (t.matches('input, textarea')) e.stopPropagation()
+        if (t.matches('input:not([type=checkbox]), textarea')) e.stopPropagation()
       })
     this.onKey = this.onKey.bind(this)
     window.addEventListener('keydown', this.onKey, true)
@@ -147,7 +147,8 @@ export class Phone {
 
   private onKey(e: KeyboardEvent) {
     const t = e.target as HTMLElement
-    if (t.matches?.('input, textarea')) return
+    if (t.matches?.('input:not([type=checkbox]), textarea')) return
+    if (e.ctrlKey || e.metaKey || e.altKey) return // the browser's own shortcuts
     const k = e.key.toLowerCase()
     if (k === 'n' && !e.repeat) {
       this.toggle()
@@ -576,7 +577,10 @@ export class Phone {
   }
 }
 
-const fmtEta = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`)
+const fmtEta = (t: number) => {
+  const s = Math.round(t)
+  return s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`
+}
 
 // ====================================================================
 // Messages: two people who text you during the ride, and reply to you
@@ -598,7 +602,7 @@ class Chat {
   private openId: string | null = null
   private root: HTMLElement | null = null
   private timers: number[] = []
-  private typing: string | null = null
+  private typing = new Set<string>()
   private sent = new Set<string>()
   private departs = 0
 
@@ -670,7 +674,7 @@ class Chat {
     const msgs = this.threads[this.openId] ?? []
     box.innerHTML =
       msgs.map((m) => `<div class="ch-m ${m.me ? 'me' : ''}">${esc(m.text)}</div>`).join('') +
-      (this.typing === this.openId ? '<div class="ch-m typing"><i></i><i></i><i></i></div>' : '')
+      (this.typing.has(this.openId) ? '<div class="ch-m typing"><i></i><i></i><i></i></div>' : '')
     box.scrollTop = box.scrollHeight
   }
 
@@ -691,11 +695,11 @@ class Chat {
   private say(id: string, text: string, delay = 1200) {
     this.timers.push(
       window.setTimeout(() => {
-        this.typing = id
+        this.typing.add(id)
         this.draw()
         this.timers.push(
           window.setTimeout(() => {
-            this.typing = null
+            this.typing.delete(id)
             this.push(id, false, text)
           }, 900 + text.length * 35),
         )
@@ -840,7 +844,10 @@ function snakeApp(r: HTMLElement, phone: Phone) {
     acc = 0
     dir = queue.shift() ?? dir
     const head: [number, number] = [snake[0][0] + dir[0], snake[0][1] + dir[1]]
-    if (head[0] < 0 || head[1] < 0 || head[0] >= N || head[1] >= N || snake.some(([x, y]) => x === head[0] && y === head[1])) {
+    // the tail's end moves out of the way, unless the snake is about to grow
+    const eats = head[0] === food[0] && head[1] === food[1]
+    const body = eats ? snake : snake.slice(0, -1)
+    if (head[0] < 0 || head[1] < 0 || head[0] >= N || head[1] >= N || body.some(([x, y]) => x === head[0] && y === head[1])) {
       state = 'over'
       best = Math.max(best, snake.length - 3)
       save('metro:phone:snake', best)
@@ -848,7 +855,7 @@ function snakeApp(r: HTMLElement, phone: Phone) {
       return
     }
     snake.unshift(head)
-    if (head[0] === food[0] && head[1] === food[1]) {
+    if (eats) {
       place()
       phone.click()
     } else snake.pop()
@@ -869,7 +876,14 @@ function calcApp(r: HTMLElement) {
   let acc: number | null = null
   let op: string | null = null
   let fresh = true
-  const show = (v: string) => (disp.textContent = v.length > 10 && v !== 'Error' ? Number(v).toPrecision(8).replace(/\.?0+(e|$)/, '$1') : v)
+  /** Long numbers are rounded to fit, without the zeros left at the end of a fraction */
+  const show = (v: string) => {
+    if (v.length > 10 && v !== 'Error') {
+      const [m, e] = Number(v).toPrecision(8).split('e')
+      v = (m.includes('.') ? m.replace(/\.?0+$/, '') : m) + (e ? `e${e}` : '')
+    }
+    disp.textContent = v
+  }
   const calc = (a: number, b: number, o: string) => (o === '+' ? a + b : o === '−' ? a - b : o === '×' ? a * b : b === 0 ? NaN : a / b)
   const fmt = (n: number) => (Number.isFinite(n) ? String(Math.round(n * 1e10) / 1e10) : 'Error')
   r.querySelector('.ca-keys')!.addEventListener('click', (e) => {
@@ -981,6 +995,12 @@ class Synth {
     const ctx = this.ctx!
     const t = TRACKS[this.track]
     const eighth = 60 / t.bpm / 2
+    // a tab in the background is woken too rarely: skip what it missed instead of playing it all at once
+    const missed = Math.ceil((ctx.currentTime - this.next) / eighth)
+    if (missed > 0) {
+      this.step += missed
+      this.next += missed * eighth
+    }
     while (this.next < ctx.currentTime + 0.12) {
       const n = t.lead[this.step % t.lead.length]
       if (n) this.note(n, this.next, eighth * 0.9, 'square', 0.07)

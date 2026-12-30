@@ -9,7 +9,7 @@ import { BoatFactory } from './boat'
 import { Traffic } from './traffic'
 import { BOAT_EYE, BOAT_X, buildCabin, buildShores, gatewayOfIndia, shoreX, Water, WATER_OTHER_X, WATER_Y } from './water'
 import { buildFigure, dress, HIP_Y, NOMINAL_HEIGHT, poseHoldRail, poseSit, poseUpright, randomLook, setOpacity, type Figure, type Look } from './people'
-import { CITY, CARS, CAR_GAP, CAR_LEN, carDoors, DOOR_OFFSETS, depotSites, doorPositions, LIMIT_ZONES, LINE_MAX, PLATFORM_FROM, PLATFORM_TO, STATIONS, LINE, LINES, words, terminusOf, tunnels, type DepotSite, type Dir, type Line, type LineId } from './data'
+import { CITY, CARS, CAR_GAP, CAR_LEN, carDoors, DOOR_OFFSETS, depotSites, doorPositions, LIMIT_ZONES, LINE_MAX, OOS_MAX, PLATFORM_FROM, PLATFORM_TO, STATIONS, LINE, LINES, words, terminusOf, tunnels, type DepotSite, type Dir, type Line, type LineId } from './data'
 
 // World axes: x = sideways (platforms on the left, x < 0), y = up (rail top = 0), z = -distance along the line.
 // Everything is modelled straight; ./track bends it onto the curving line when drawn.
@@ -1029,6 +1029,7 @@ export class World3D {
     this.env.dispose()
     this.frame.dispose()
     this.renderer.dispose()
+    this.renderer.forceContextLoss() // browsers allow only a few at once, and every line change makes a new one
   }
 
   // ------------------------------------------------------------------ build
@@ -2253,7 +2254,7 @@ export class World3D {
       if (t.v === 0 || toStop < 0.3) {
         t.v = 0
         t.dwell = 20
-        t.u = stopU - t.d * 0.2
+        t.u = stopU // right on the mark: any short of it and it would stop here again after the dwell
       }
     } else t.v = Math.min(VMAX, t.v + A * dt)
     t.u += t.v * t.d * dt
@@ -3588,6 +3589,7 @@ export class World3D {
       let off: THREE.Vector3
       let look: THREE.Vector3
       let fov = 55
+      if (this.turnDir) this.orbitYaw += this.turnDir * 1.4 * dt
       if (this.camMode === 'side') {
         off = WATER ? new THREE.Vector3(27, 11.5, 27) : new THREE.Vector3(-17, 3.2, 26)
         look = WATER ? new THREE.Vector3(BOAT_X, 1.4, 9) : new THREE.Vector3(0, 2.4, 22)
@@ -3623,7 +3625,7 @@ export class World3D {
   /** Drag to look around: turns your head in the cab, orbits the train from outside */
   look(dx: number, dy: number) {
     this.recentering = false
-    if (this.camMode !== 'cab') {
+    if (this.camMode === 'chase' || this.camMode === 'side') {
       this.orbitYaw -= dx * 0.005
       this.orbitPitch += dy * 0.004
       return
@@ -5014,7 +5016,7 @@ export class World3D {
     const cy = 135
     const a0 = Math.PI * 0.75
     const a1 = Math.PI * 2.25
-    const full = WATER ? LINE_MAX + 6 : LINE.vande ? LINE_MAX + 20 : 90
+    const full = g.oos ? OOS_MAX + (WATER ? 5 : 10) : WATER ? LINE_MAX + 6 : LINE.vande ? LINE_MAX + 20 : 90
     const ang = (v: number) => a0 + (Math.min(v, full) / full) * (a1 - a0)
     c.lineWidth = 16
     c.strokeStyle = '#2a3038'

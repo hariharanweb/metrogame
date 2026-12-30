@@ -97,6 +97,8 @@ export interface Game {
   oos: boolean
   /** Trips driven: a new one starts every time the train changes ends */
   trip: number
+  /** Where this trip began, and the clock and score then */
+  tripFrom: { station: number; time: number; score: number }
   /** Seconds stopped at a terminus while out of service (changes ends after a moment) */
   turnT: number
   /** Knob as a power level: -4 = EB, 0 = N, 1 = R creep, 2 = D, 3 = S (braking is `brake`) */
@@ -190,6 +192,7 @@ export function newGame(from: { station: number; dir: Dir } = { station: 0, dir:
     dir,
     oos: false,
     trip: 1,
+    tripFrom: { station: i, time: 0, score: 0 },
     turnT: 0,
     notch: 0,
     brake: false,
@@ -531,6 +534,8 @@ export function update(g: Game, dt: number) {
     g.target += g.dir
     g.due += runTime(g.target - g.dir, g.target) + 15
     g.segPenalty = 0
+    g.reversedThisSeg = false
+    g.approachAnnounced = false // the next stop still has to be announced
   }
 }
 
@@ -550,6 +555,7 @@ function uTurn(g: Game) {
   g.overspeed = false
   g.turnT = 0
   g.trip++
+  g.tripFrom = { station: i, time: g.time, score: g.score }
   g.finished = false
   g.results = []
   g.signals = makeSignals(g.dir)

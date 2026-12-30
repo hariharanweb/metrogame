@@ -119,19 +119,19 @@ a.primary { display: block; text-align: center; text-decoration: none; box-sizin
 .pis-box { display: flex; flex-direction: column; background: #fff; color: #1b1b1f; border-radius: 6px; overflow: hidden; min-width: 0; flex: 1; max-width: 320px; }
 .pis-box .pill { background: var(--line, #e889b5); color: var(--line-ink, #fff); font-size: 11px; font-weight: 700; text-align: center; padding: 2px 8px; letter-spacing: .02em; }
 .pis-box b { font-family: Georgia, serif; font-weight: 600; font-size: 16px; text-align: center; padding: 3px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pis-meta { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; font-family: ui-monospace, Menlo, monospace; }
+.pis-meta { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; font-family: ui-monospace, Menlo, monospace; }
 .pis-meta #hud-clock { font-size: 20px; color: #7dfc9c; }
 .pis-meta #hud-due { font-size: 12px; color: #aab2bc; }
 .pis-meta #hud-due.late { color: #ff8a80; }
 
-.route { display: flex; flex-direction: row-reverse; align-items: flex-end; gap: 2px; margin-top: 8px; background: linear-gradient(#f4f8f3, #e6ece6); border-radius: 4px; border: 3px solid #2b2f35; box-shadow: inset 0 0 18px rgba(255,255,255,.9), 0 0 12px rgba(220,240,230,.25); padding: 44px 16px 8px; overflow: hidden; position: relative; }
-.route-logo { position: absolute; left: 10px; bottom: 6px; font: 600 10px system-ui, sans-serif; color: #8d5ca8; letter-spacing: .02em; }
+.route { display: flex; flex-direction: row-reverse; align-items: flex-end; gap: 2px; margin-top: 8px; background: linear-gradient(#f4f8f3, #e6ece6); border-radius: 4px; border: 3px solid #2b2f35; box-shadow: inset 0 0 18px rgba(255,255,255,.9), 0 0 12px rgba(220,240,230,.25); padding: 62px 56px 13px 118px; overflow: hidden; position: relative; } /* room for the names, the logo (left) and the clock (right) */
+.route-logo { position: absolute; left: 10px; bottom: 13px; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 10px system-ui, sans-serif; color: #8d5ca8; letter-spacing: .02em; }
 .route-logo b { color: #3e8e5e; font-weight: 600; }
-.route-clock { position: absolute; right: 10px; bottom: 4px; font: 500 12px Georgia, serif; color: #2e6fd1; }
+.route-clock { position: absolute; right: 8px; bottom: 12px; font: 500 12px Georgia, serif; color: #2e6fd1; }
 .route .stop { position: relative; display: flex; flex-direction: column; align-items: center; flex: none; }
 .route .stop i { width: 13px; height: 13px; border-radius: 50%; background: var(--line, #e889b5); box-shadow: 0 0 0 1.5px rgba(0,0,0,.12); }
-.route .stop em { position: absolute; bottom: 12px; left: 4px; transform-origin: left bottom; transform: rotate(-55deg); font: italic 600 10px Georgia, serif; color: #333; white-space: nowrap; }
-.route .stop small { position: absolute; top: 15px; background: #ffe600; color: #333; font: 600 7px Georgia, serif; padding: 1px 3px; white-space: nowrap; }
+.route .stop em { position: absolute; bottom: 12px; left: 4px; transform-origin: left bottom; transform: rotate(-55deg); font: italic 600 10px Georgia, serif; color: #333; white-space: nowrap; max-width: 70px; overflow: hidden; text-overflow: ellipsis; }
+.route .stop small { position: absolute; top: 15px; background: #ffe600; color: #333; font: 600 7px Georgia, serif; padding: 1px 3px; white-space: nowrap; max-width: 116px; overflow: hidden; text-overflow: ellipsis; }
 .route .stop.xfer::after { content: ''; position: absolute; left: 50%; top: -9px; width: 3px; height: 30px; margin-left: -1.5px; background: #ffd400; z-index: -1; }
 .route .stop.done i { background: #b9bec4; }
 .route .stop.done em { color: #9aa0a7; }
@@ -250,7 +250,7 @@ kbd { display: inline-block; font: 600 11px ui-monospace, Menlo, monospace; back
 .caption[hidden] { display: none; }
 
 /* train symbol on the route display, riding over the chevrons */
-.route-train { position: absolute; left: 0; bottom: 1px; z-index: 2; pointer-events: none; filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.35)); transition: transform .25s linear; }
+.route-train { position: absolute; left: 0; bottom: 4px; z-index: 2; pointer-events: none; filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.35)); transition: transform .25s linear; }
 .route-train svg { display: block; }
 .route-train.moving svg { animation: train-bob .5s ease-in-out infinite alternate; }
 @keyframes train-bob { to { transform: translateY(-1px); } }
@@ -281,7 +281,10 @@ kbd { display: inline-block; font: 600 11px ui-monospace, Menlo, monospace; back
 .route.long .chev { min-width: 12px; }
 .route.long .stop em { font-size: 8.5px; }
 /* the longest lines (20+ stations): tighter still, interchange tags shown only as the yellow bar */
-.route.xlong { padding-left: 10px; padding-right: 10px; }
+@media (max-width: 900px) {
+  .route { padding-left: 14px; padding-right: 42px; }
+  .route-logo, .route-clock { display: none; }
+}
 .route.xlong .chev { min-width: 4px; }
 .route.xlong .chev i { font-size: 11px; }
 .route.xlong .stop i { width: 10px; height: 10px; }
@@ -609,7 +612,7 @@ kbd { display: inline-block; font: 600 11px ui-monospace, Menlo, monospace; back
 .screen .row.train-no b { color: #4fc3f7; letter-spacing: .04em; }
 
 /* ---------- FPS counter ---------- */
-.fps { position: absolute; top: 8px; right: 8px; z-index: 30; padding: 3px 7px; border-radius: 5px; background: rgba(10, 12, 16, .7); color: #7dfc9c; font: 600 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; pointer-events: none; }
+.fps { position: absolute; top: 2px; right: 8px; z-index: 30; padding: 1px 6px; border-radius: 5px; background: rgba(10, 12, 16, .7); color: #7dfc9c; font: 600 10px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; pointer-events: none; }
 .fps[data-level='ok'] { color: #ffd166; }
 .fps[data-level='bad'] { color: #ff6b5e; }
 .fps[hidden] { display: none; }
@@ -777,7 +780,13 @@ kbd { display: inline-block; font: 600 11px ui-monospace, Menlo, monospace; back
 
 /* phones upright: route strip as dots only */
 @media (max-width: 560px) {
-  .route { margin-top: 5px; padding: 8px 10px 6px; border-width: 2px; }
+  .route { margin-top: 5px; padding: 8px 14px 6px; border-width: 2px; align-items: center; }
+  .route.xlong { gap: 0; }
+  .route.long .chev { min-width: 0; }
+  .route.long .chev i { display: none; } /* up to 46 stops: dots only, small enough to fit */
+  .route.xlong .stop i { width: 6px; height: 6px; }
+  .route-train { bottom: 1px; }
+  .route-train svg { width: 22px; height: 22px; }
   .route .stop em, .route .stop small, .route-logo, .route-clock { display: none; }
   .route .stop.xfer::after { top: -4px; height: 21px; }
   .game:not(.passenger) .console { grid-template-columns: auto 1fr auto; grid-template-areas: 'speedo dmi knob' 'buttons buttons buttons'; }

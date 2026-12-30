@@ -356,7 +356,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
         ${LINE.status ? `<p class="ov-depots">🚧 ${esc(LINE.status)}</p>` : ''}
         ${depotNote}
         <p class="ov-sub">Take the train from <b>${esc(STATIONS[0].name)}</b> to <b>${esc(STATIONS[terminusOf(1)].name)}</b>, change ends and drive it back.
-        ${LINE.water ? 'Come alongside on the mark at every terminal, keep to ${LINE_MAX} km/h and stay on schedule.' : 'Stop on the mark at every platform, keep under the speed limits, obey signals and stay on schedule.'}</p>
+        ${LINE.water ? `Come alongside on the mark at every terminal, keep to ${LINE_MAX} km/h and stay on schedule.` : 'Stop on the mark at every platform, keep under the speed limits, obey signals and stay on schedule.'}</p>
         <div class="touch-help">
           <div><b>Hold BRAKE</b> to brake · <b>▲ / ▼ Knob</b> or turn the dial: N → D (drive) → S (speed)</div>
           <div><b>Doors</b> at the stop mark · <b>EB</b> emergency brake · <b>Rev</b> to back up when stopped</div>
@@ -403,21 +403,25 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     endShown = g.trip
     const here = STATIONS[terminusOf(g.dir)].name
     const back = STATIONS[originOf(g.dir)].name
+    // this trip only: the clock and the score run on from one trip to the next
+    const tripStops = Math.abs(terminusOf(g.dir) - g.tripFrom.station)
+    const tripTime = g.time - g.tripFrom.time
+    const tripScore = g.score - g.tripFrom.score
     if (passenger) {
       overlay.hidden = false
       overlay.innerHTML = words(`
       <div class="ov-card">
         <div class="ov-badge">Arrived at ${esc(here)}</div>
         <h1>${CITY.text.thankYou} · Thank you</h1>
-        <p class="ov-sub">Thank you for travelling with ${esc(CITY.brand)}. Journey time ${fmtTime(g.time)} over ${STATIONS.length - 1} stops.</p>
+        <p class="ov-sub">Thank you for travelling with ${esc(CITY.brand)}. Journey time ${fmtTime(tripTime)} over ${tripStops} stop${tripStops === 1 ? '' : 's'}.</p>
         <button class="primary" data-ov="resume">Stay on board · ride back to ${esc(back)}</button>
         <button class="secondary" data-ov="restart">Ride again from the start</button>
         <a href="#/${passenger ? 'play' : 'ride'}/${line}" class="ov-link">${passenger ? 'Drive the train instead →' : 'Ride as a passenger instead →'}</a>
       </div>`)
       return
     }
-    const max = (STATIONS.length - 1) * 400
-    const stars = g.score >= max * 0.8 ? 3 : g.score >= max * 0.5 ? 2 : g.score >= max * 0.2 ? 1 : 0
+    const max = tripStops * 400
+    const stars = tripScore >= max * 0.8 ? 3 : tripScore >= max * 0.5 ? 2 : tripScore >= max * 0.2 ? 1 : 0
     const rows = g.results
       .map((r) => {
         const time = r.missed ? '—' : Math.abs(r.timeDelta) <= 5 ? 'on time' : `${Math.abs(Math.round(r.timeDelta))} s ${r.timeDelta > 0 ? 'late' : 'early'}`
@@ -431,8 +435,8 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
       <div class="ov-card wide">
         <div class="ov-badge">Trip ${g.trip} · arrived at ${esc(here)}</div>
         <div class="stars">${'★'.repeat(stars)}<span>${'★'.repeat(3 - stars)}</span></div>
-        <h1>${g.score} points</h1>
-        <p class="ov-sub">${g.passengers} passengers carried · journey time ${fmtTime(g.time)}</p>
+        <h1>${tripScore} points</h1>
+        <p class="ov-sub">${g.trip > 1 ? `${g.score} points in all · ` : ''}${g.passengers} passengers carried · journey time ${fmtTime(tripTime)}</p>
         <table class="results"><thead><tr><th>Station</th><th>Stop</th><th>Timing</th><th>Points</th></tr></thead><tbody>${rows}</tbody></table>
         <button class="primary" data-ov="resume">Change ends · drive back to ${esc(back)}</button>
         <button class="secondary" data-ov="restart">Restart from ${esc(STATIONS[0].name)}</button>
@@ -473,8 +477,10 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     mode = 'paused'
     const here = STATIONS[i].name
     const from = STATIONS[boarded.station].name
-    const turn = terminusOf(boarded.trip === g.trip ? g.dir : (-g.dir as Dir))
-    const stops = g.trip === boarded.trip ? Math.abs(i - boarded.station) : Math.abs(turn - boarded.station) + Math.abs(turn - i)
+    // out to the end of the first trip, any whole trips since, then from where this one started
+    const trips = g.trip - boarded.trip
+    const firstEnd = terminusOf(trips % 2 ? (-g.dir as Dir) : g.dir)
+    const stops = trips ? Math.abs(firstEnd - boarded.station) + (trips - 1) * (STATIONS.length - 1) + Math.abs(i - originOf(g.dir)) : Math.abs(i - boarded.station)
     const dirs = ([1, -1] as Dir[]).filter((d) => (d > 0 ? i < STATIONS.length - 1 : i > 0))
     const xfers = interchanges(i)
     overlay.hidden = false
@@ -698,12 +704,12 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     { langs: [CITY.lang], label: `${CITY.langName} only`, short: CITY.langName },
     { langs: ['en'], label: 'English only', short: 'En' },
   ]
-  let langMode = Math.max(0, LANG_MODES.findIndex((m) => m.label === prefs.announce))
+  let langMode = prefs.announce
   sound.langs = LANG_MODES[langMode].langs
   function cycleLangs() {
     langMode = (langMode + 1) % LANG_MODES.length
     sound.langs = LANG_MODES[langMode].langs
-    prefs.announce = LANG_MODES[langMode].label
+    prefs.announce = langMode
     say(g, `Announcements: ${LANG_MODES[langMode].label}`, 'info')
   }
   // let the driver know once if the system has no voice for the local language (captions still show)
@@ -728,9 +734,14 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) brakeBtn.addEventListener(ev, () => brake(false))
   const onBrakeKey = (e: KeyboardEvent) => {
     if (passenger || e.key.toLowerCase() !== 'b' || typing(e)) return
-    brake(e.type === 'keydown' && mode === 'running')
+    brake(e.type === 'keydown' && mode === 'running' && !shortcut(e))
   }
-  const releaseBrake = () => brake(false)
+  /** Keys let go while another window has the keyboard are never reported: let go of everything */
+  const releaseBrake = () => {
+    brake(false)
+    held.clear()
+    applyTurn()
+  }
   window.addEventListener('keydown', onBrakeKey)
   window.addEventListener('keyup', onBrakeKey)
   window.addEventListener('blur', releaseBrake)
@@ -741,6 +752,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     if (mode !== 'running') return
     const r = knob.getBoundingClientRect()
     const deg = (Math.atan2(e.clientX - (r.left + r.width / 2), -(e.clientY - (r.top + r.height / 2))) * 180) / Math.PI
+    if (Math.abs(deg) > 140) return // below the knob, S and EB would be a hair's breadth apart
     const i = Math.max(0, Math.min(LEVER.length - 1, Math.round(deg / KNOB_STEP) + 2))
     if (LEVER[i] !== leverOf(g)) lever(LEVER[i])
   }
@@ -754,8 +766,10 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   })
 
   function onKey(e: KeyboardEvent) {
-    if (typing(e)) return
+    if (typing(e) || shortcut(e)) return
     const k = e.key.toLowerCase()
+    // a button or link chosen with Tab on an overlay: let the key press it
+    if ((k === 'enter' || k === ' ') && !overlay.hidden && (e.target as HTMLElement | null)?.closest?.('.overlay a, .overlay button')) return
     if (['arrowup', 'arrowdown', ' ', 'spacebar'].includes(k)) e.preventDefault()
     if (e.repeat) return
     if (mode === 'start') {
@@ -784,13 +798,14 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   const applyTurn = () => world.turn((held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0))
   const turnKeys: Record<string, string> = { a: 'left', q: 'left', d: 'right' }
   function onTurnDown(e: KeyboardEvent) {
-    if (typing(e)) return
+    if (typing(e) || shortcut(e)) return
     const dir = turnKeys[e.key.toLowerCase()]
     if (!dir || mode !== 'running') return
     held.add(dir)
     applyTurn()
   }
   function onTurnUp(e: KeyboardEvent) {
+    if (e.key === 'Meta') return releaseBrake() // macOS doesn't report other keys let go while ⌘ is down
     const dir = turnKeys[e.key.toLowerCase()]
     if (!dir) return
     held.delete(dir)
@@ -1118,7 +1133,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
   function finishFrame(dt: number) {
     const effNotch = effectiveNotch(g)
-    sound.motor(Math.abs(g.v), mode === 'running' && effNotch > 0 && g.doors === 'closed', effNotch < 0)
+    sound.motor(mode === 'running' ? Math.abs(g.v) : 0, mode === 'running' && effNotch > 0 && g.doors === 'closed', effNotch < 0)
 
     const topH = pis.getBoundingClientRect().height
     const botH = consoleEl.getBoundingClientRect().height
@@ -1229,7 +1244,8 @@ interface Transfer {
 }
 
 /** Stateless: nothing is written to browser storage. Settings and line changes live in memory until the tab reloads. */
-const prefs: { fpsHidden: boolean | null; announce: string; graphics: Quality | null } = { fpsHidden: null, announce: '', graphics: null }
+/** `announce` is which of the language modes: local + English, local, English */
+const prefs: { fpsHidden: boolean | null; announce: number; graphics: Quality | null } = { fpsHidden: null, announce: 0, graphics: null }
 let pendingTransfer: Transfer | null = null
 
 /** A line change handed over from the previous page, if it was for this line and role */
@@ -1247,8 +1263,11 @@ const xferNames = (x: { line: { name: string } }[]) => (x.length > 2 ? `${x.leng
 
 /** Typing into a text box (the phone's notes or messages) mustn't drive the train */
 function typing(e: KeyboardEvent) {
-  return !!(e.target as HTMLElement | null)?.matches?.('input, textarea')
+  return !!(e.target as HTMLElement | null)?.matches?.('input:not([type=checkbox]), textarea')
 }
+
+/** Ctrl / ⌘ / Alt with a key is for the browser (⌘R, ⌘C), not the train */
+const shortcut = (e: KeyboardEvent) => e.ctrlKey || e.metaKey || e.altKey
 
 function fmtTime(s: number) {
   const m = Math.floor(s / 60)

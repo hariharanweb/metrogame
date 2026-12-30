@@ -81,9 +81,11 @@ export function doorPositions(frontX: number, dir: Dir = 1): number[] {
 /** Scheduled running time (s) between two stations */
 export function runTime(from: number, to: number): number {
   const d = Math.abs(STATIONS[to].x - STATIONS[from].x)
-  // (an express spends about a minute and a quarter getting up to speed, slowing for bends and stopping)
-  if (LINE.vande) return Math.round(d / ((LINE_MAX - 3) / 3.6) + 75)
-  return Math.round(LINE.water ? d / ((LINE_MAX - 1.7) / 3.6) + 0.65 * LINE_MAX : d / 13 + 10)
+  // (an express spends most of a minute, more the faster it runs, getting up to speed, slowing for bends and stopping)
+  if (LINE.vande) return Math.round(d / ((LINE_MAX - 3) / 3.6) + 0.55 * LINE_MAX - 13.5)
+  if (LINE.water) return Math.round(d / ((LINE_MAX - 1.7) / 3.6) + 0.65 * LINE_MAX)
+  // short hops never reach the line speed; over longer gaps the train cruises near it for most of the way
+  return Math.round(Math.min(d / 13 + 10, d / 20.9 + 34))
 }
 
 export interface Curve {

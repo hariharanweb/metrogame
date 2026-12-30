@@ -55,7 +55,7 @@ export class Sound {
 
   setMuted(m: boolean) {
     this.muted = m
-    if (m && typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
+    if (m) this.hush()
     if (this.ctx && this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.6, this.ctx.currentTime, 0.05)
   }
 
@@ -95,6 +95,16 @@ export class Sound {
   /** Called with each line as it starts being read out, and with null when the announcement ends */
   onCaption: ((line: Line | null) => void) | null = null
   private announceTimer = 0
+  /** Counts announcements, so that an earlier one's timers leave a later one's captions alone */
+  private round = 0
+
+  /** Stops the announcement being made, and any about to be */
+  private hush() {
+    clearTimeout(this.announceTimer)
+    this.round++
+    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
+    this.onCaption?.(null)
+  }
 
   /** Best installed voice for a language (Kannada: kn-IN, Tamil: ta-IN, Marathi: mr-IN, or a Hindi voice, which reads the same script; Hindi: hi-IN, Malayalam: ml-IN, Bengali: bn-IN; English: Indian English if present). */
   voiceFor(lang: Lang): SpeechSynthesisVoice | null {
@@ -115,12 +125,14 @@ export class Sound {
     clearTimeout(this.announceTimer)
     this.announceTimer = window.setTimeout(() => {
       if (this.muted) return
+      const round = ++this.round
+      const caption = (line: Line | null, ms: number) => window.setTimeout(() => round === this.round && this.onCaption?.(line), ms)
       chosen.forEach((line, i) => {
         const voice = this.voiceFor(line.lang)
         // no voice for this language: still caption it, just don't read it out
         if (!synth || !voice) {
-          window.setTimeout(() => this.onCaption?.(line), i * 3000)
-          if (i === chosen.length - 1) window.setTimeout(() => this.onCaption?.(null), i * 3000 + 3500)
+          caption(line, i * 3000)
+          if (i === chosen.length - 1) caption(null, i * 3000 + 3500)
           return
         }
         const u = new SpeechSynthesisUtterance(line.text)
@@ -129,7 +141,7 @@ export class Sound {
         u.rate = line.lang !== 'en' ? 0.95 : 0.92
         u.volume = 0.9
         u.onstart = () => this.onCaption?.(line)
-        if (i === chosen.length - 1) u.onend = () => window.setTimeout(() => this.onCaption?.(null), 1200)
+        if (i === chosen.length - 1) u.onend = u.onerror = () => caption(null, 1200)
         synth.speak(u)
       })
     }, delay * 1000)
@@ -166,7 +178,7 @@ export class Sound {
   }
 
   close() {
-    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
+    this.hush()
     this.ctx?.close()
     this.ctx = null
   }
