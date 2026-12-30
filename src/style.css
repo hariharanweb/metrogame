@@ -799,3 +799,10 @@ kbd { display: inline-block; font: 600 11px ui-monospace, Menlo, monospace; back
   .game:not(.passenger) .buttons button .nw { display: none; }
   .game:not(.passenger) .buttons button[data-act='up'], .game:not(.passenger) .buttons button[data-act='down'] { font-size: 15px; }
 }
+
+/* the Vande Bharat's long list of trains: a search box, and a list that scrolls in place */
+.line-find { width: 100%; box-sizing: border-box; margin: 10px 0 0; padding: 10px 12px; font: inherit; font-size: 15px; border: 2px solid #d9dde2; border-radius: 10px; background: #fff; color: #1d2128; }
+.line-find:focus { outline: none; border-color: var(--line); }
+.line-pick.many { max-height: 236px; overflow-y: auto; overscroll-behavior: contain; padding: 3px; align-content: start; }
+.line-pick.many a[hidden] { display: none; }
+.xfer-opts { max-height: 55vh; overflow-y: auto; }

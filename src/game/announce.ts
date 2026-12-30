@@ -2,7 +2,7 @@ import { CITY, STATIONS, terminusOf, type Dir, type Station, words } from './dat
 import type { LocalLang } from './cities'
 
 // On-board announcements, as each city's metro makes them: the city's language first (Kannada
-// in Bengaluru, Tamil in Chennai, Marathi in Mumbai, Hindi in Delhi, Malayalam in Kochi, Bengali in Kolkata), then English.
+// in Bengaluru, Tamil in Chennai, Marathi in Mumbai and Pune, Hindi in Delhi, Malayalam in Kochi, Bengali in Kolkata), then English.
 
 export type Lang = LocalLang | 'en'
 export interface Line {

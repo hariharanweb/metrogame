@@ -135,6 +135,7 @@ export interface Game {
 // Rates in the range of a modern standard-gauge metro (about 1 m/s² either way)
 const ACCEL = [0.45, 0.8, 1.0] // R creep, D, S — m/s² up to the base speed
 const BASE_SPEED = 10 // m/s (36 km/h): constant-power region above this, so pull fades with speed
+const BASE_SPEED_VANDE = 24 // Vande Bharat: 0 to 100 km/h in under a minute
 const BASE_SPEED_OOS = 32 // out of service the limits are lifted, with enough power to reach 150 km/h
 const DECEL = [0.6, 1.0, 1.15, 1.3] // effective notch -1..-4 (service brake is -2, EB is -4)
 const JERK = 0.8 // m/s³: how fast traction and service braking build up or ease off
@@ -261,7 +262,7 @@ export function nextLimit(g: Game): { kmh: number; dist: number } | null {
   if (g.oos) return null
   for (const z of g.dir > 0 ? LIMIT_ZONES : [...LIMIT_ZONES].reverse()) {
     const dist = g.dir > 0 ? z.from - g.x : g.x - z.to
-    if (dist > 0 && dist < 600) return { kmh: z.kmh, dist }
+    if (dist > 0 && dist < (LINE.vande ? 1400 : 600)) return { kmh: z.kmh, dist }
   }
   return null
 }
@@ -269,7 +270,7 @@ export function nextLimit(g: Game): { kmh: number; dist: number } | null {
 export function nextSignal(g: Game): { red: boolean; dist: number } | null {
   for (const s of g.signals) {
     const dist = (s.x - g.x) * g.dir
-    if (dist > 0 && dist < (g.oos ? 1600 : 800)) return { red: s.red, dist }
+    if (dist > 0 && dist < (g.oos || LINE.vande ? 1600 : 800)) return { red: s.red, dist }
   }
   return null
 }
@@ -442,7 +443,7 @@ export function update(g: Game, dt: number) {
   const dir = g.reverse ? -1 : 1
   // demanded effort, then let the applied effort follow it at a limited rate (no instant kicks)
   let wantT = 0
-  const base = g.oos ? BASE_SPEED_OOS : BASE_SPEED
+  const base = g.oos ? BASE_SPEED_OOS : LINE.vande ? BASE_SPEED_VANDE : BASE_SPEED
   // speed governors: reversing creeps, and out of service the power cuts out at OOS_MAX
   const capped = (g.reverse && speed * 3.6 >= REVERSE_MAX) || (g.oos && speed * 3.6 >= OOS_MAX)
   if (notch > 0 && !capped) wantT = ACCEL[notch - 1] * (LINE.water ? 0.4 : 1) * Math.min(1, base / Math.max(speed, 1))
@@ -463,7 +464,7 @@ export function update(g: Game, dt: number) {
   g.v = v
   g.x += v * g.dir * dt
   if (wasMoving && v === 0) g.events.push('stop')
-  if (!g.oos && !g.approachAnnounced && !g.dwell && distToStop(g) < (LINE.water ? 7 * LINE_MAX : 400)) {
+  if (!g.oos && !g.approachAnnounced && !g.dwell && distToStop(g) < (LINE.water ? 7 * LINE_MAX : LINE.vande ? 1100 : 400)) {
     g.approachAnnounced = true
     g.events.push('approach')
   }
@@ -497,7 +498,7 @@ export function update(g: Game, dt: number) {
   for (const s of g.signals) {
     const ahead = (s.x - g.x) * g.dir
     // at out-of-service speeds the signal is seen (and starts to clear) from further away
-    if (s.red && s.timer === null && ahead > 0 && ahead < (g.oos ? 1500 : 650)) s.timer = rand(6, 14)
+    if (s.red && s.timer === null && ahead > 0 && ahead < (g.oos || LINE.vande ? 1500 : 650)) s.timer = rand(6, 14)
     if (s.red && s.timer !== null) {
       s.timer -= dt
       if (s.timer <= 0) {

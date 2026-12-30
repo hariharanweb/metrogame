@@ -1,5 +1,6 @@
 import type { Shores } from './water'
 import { CITIES, type City, type CityInfo } from './cities'
+import { VANDE, VANDE_STATIONS, type VandeLook } from './vande'
 
 export interface Station {
   name: string
@@ -41,7 +42,16 @@ export const CAR_GAP = 1
 export let TRAIN_LEN = CARS * CAR_LEN + (CARS - 1) * CAR_GAP
 const TRAIN_DOORS = [3.2, 8.6, 13.6, 18.6]
 const BOAT_DOORS = [5, 15.5]
+/** Vande Bharat's coaches have a door near each end; in the two with cabs, one of them is behind the cab */
+const VANDE_DOORS = [1.6, CAR_LEN - 1.6]
+const VANDE_CAB_DOOR = 7.5 // metres from the tip of the nose
 export let DOOR_OFFSETS = TRAIN_DOORS // door centres, metres from a car's rear end
+
+/** The door centres of car k (0 leads), metres from its rear end */
+export function carDoors(k: number): number[] {
+  if (!LINE.vande) return DOOR_OFFSETS
+  return k === 0 ? [VANDE_DOORS[0], CAR_LEN - VANDE_CAB_DOOR] : k === CARS - 1 ? [VANDE_CAB_DOOR, VANDE_DOORS[1]] : VANDE_DOORS
+}
 
 /** Platform extent relative to a station's stop mark */
 export let PLATFORM_FROM = -140 // 150 m platforms, built for 6 coaches; a boat's jetty is 40 m
@@ -63,7 +73,7 @@ export function doorPositions(frontX: number, dir: Dir = 1): number[] {
   const out: number[] = []
   for (let k = 0; k < CARS; k++) {
     const rear = frontX - dir * (k * (CAR_LEN + CAR_GAP) + CAR_LEN)
-    for (const o of DOOR_OFFSETS) out.push(rear + dir * o)
+    for (const o of carDoors(k)) out.push(rear + dir * o)
   }
   return out
 }
@@ -71,6 +81,8 @@ export function doorPositions(frontX: number, dir: Dir = 1): number[] {
 /** Scheduled running time (s) between two stations */
 export function runTime(from: number, to: number): number {
   const d = Math.abs(STATIONS[to].x - STATIONS[from].x)
+  // (an express spends about a minute and a quarter getting up to speed, slowing for bends and stopping)
+  if (LINE.vande) return Math.round(d / ((LINE_MAX - 3) / 3.6) + 75)
   return Math.round(LINE.water ? d / ((LINE_MAX - 1.7) / 3.6) + 0.65 * LINE_MAX : d / 13 + 10)
 }
 
@@ -106,6 +118,7 @@ export type DelLineId =
   | 'dm-grey'
 export type KocLineId = 'koc-blue' | 'koc-pink'
 export type KolLineId = 'kk-blue' | 'kk-green' | 'kk-purple' | 'kk-orange' | 'kk-yellow' | 'kk-pink'
+export type PunLineId = 'pune-purple' | 'pune-aqua' | 'pune-pink'
 export type GgnLineId = 'gg-rapid' | 'gg-line2' | 'gg-spur'
 export type MwmLineId =
   | 'mwm-airport'
@@ -123,7 +136,9 @@ export type MwmLineId =
   | 'mwm-manori'
   | 'mwm-madh'
 export type KwmLineId = 'kwm-vypin' | 'kwm-fort' | 'kwm-mattancherry' | 'kwm-chittoor' | 'kwm-eloor' | 'kwm-kakkanad'
-export type LineId = BlrLineId | ChnLineId | ChsLineId | CmoLineId | MumLineId | 'mono' | MbsLineId | DelLineId | KocLineId | KwmLineId | MwmLineId | GgnLineId | KolLineId
+/** The Vande Bharat Express services, by train number */
+export type VbLineId = `vb-${string}`
+export type LineId = VbLineId | BlrLineId | ChnLineId | ChsLineId | CmoLineId | MumLineId | 'mono' | MbsLineId | DelLineId | KocLineId | KwmLineId | MwmLineId | GgnLineId | KolLineId | PunLineId
 
 /** CMRL's royal blue: the cab ends and the stripes along every train */
 export const CMRL_BLUE = '#1e4fc8'
@@ -183,6 +198,8 @@ export interface Line {
   river?: { from: number; to: number; name: string; local: string }
   /** Shown on the start screen of a line that isn't (all) running yet */
   status?: string
+  /** A Vande Bharat Express service: how the real one runs (km, km/h, coaches), and how its train is painted */
+  vande?: { number: string; numbers: string; km: number; kmh: number; coaches: number; look: VandeLook }
   /** Coaches per train, where it differs from the rest of the city's */
   cars?: number
 }
@@ -221,7 +238,7 @@ function stops(list: Stop[], total: number, seed: number): Station[] {
  * gaps between stations (never along a platform), the sharper ones with a speed limit.
  * Gaps that start before `from` are left alone (already traced).
  */
-function autoRoute(st: Station[], seed: number, from = -Infinity) {
+function autoRoute(st: Station[], seed: number, from = -Infinity, fast = false) {
   const rnd = rng(seed)
   const curves: Curve[] = []
   const limits: LimitZone[] = []
@@ -233,11 +250,11 @@ function autoRoute(st: Station[], seed: number, from = -Infinity) {
     if (a < from) continue
     const room = b - a
     if (room > 300 && rnd() < 0.7) {
-      const L = Math.round(Math.min(550, room * 0.6))
+      const L = Math.round(Math.min(fast ? 1200 : 550, room * 0.6))
       const c0 = Math.round(a + (room - L) * rnd())
       const deg = Math.round((4 + rnd() * 22) * (rnd() < 0.5 ? -1 : 1))
       curves.push({ from: c0, to: c0 + L, deg })
-      if (Math.abs(deg) >= 18) limits.push({ from: c0, to: c0 + L, kmh: Math.abs(deg) >= 22 ? 50 : 65 })
+      if (Math.abs(deg) >= 18) limits.push({ from: c0, to: c0 + L, kmh: (Math.abs(deg) >= 22 ? 50 : 65) + (fast ? 40 : 0) })
     }
     if (room > 200) {
       const mid = Math.round((a + b) / 2)
@@ -2841,7 +2858,165 @@ const KOL_DEPOTS: Record<KolLineId, Depot[]> = {
   'kk-pink': [],
 }
 
+// Pune Metro, after its Wikipedia articles: station names, what is underground and what is open. The distances
+// follow the stations' positions on OpenStreetMap, scaled to the length of the track mapped between the ends
+// of the open sections; the extensions, not built yet, are scaled alike.
+const PUN_LINES: Record<PunLineId, LineDef> = {
+  // Purple Line (Line 1), Bhakti Shakti → Katraj: 23 stations, underground from Shivaji Nagar
+  'pune-purple': {
+    ...route(
+    'pune-purple',
+    'Purple Line',
+    'जांभळी मार्गिका',
+    { accent: '#93389f', livery: '#a23fb4', soft: '#e0b6e6', ink: '#ffffff' },
+    at([
+      ['Bhakti Shakti', 'भक्ती शक्ती', 0],
+      ['Nigdi', 'निगडी', 630],
+      ['Akurdi', 'आकुर्डी', 1710],
+      ['Chinchwad', 'चिंचवड', 3460],
+      ['PCMC', 'पिंपरी-चिंचवड महानगरपालिका', 4910],
+      ['Sant Tukaram Nagar', 'संत तुकाराम नगर', 7070],
+      ['Nashik Phata', 'नाशिक फाटा', 7830],
+      ['Kasarwadi', 'कासारवाडी', 9180],
+      ['Phugewadi', 'फुगेवाडी', 10240],
+      ['Dapodi', 'दापोडी', 11130],
+      ['Bopodi', 'बोपोडी', 12810],
+      ['Khadki', 'खडकी', 13760],
+      ['Range Hills', 'रेंज हिल्स', 15180],
+      ['Shivaji Nagar', 'शिवाजी नगर', 17300, U],
+      ['District Court', 'जिल्हा न्यायालय', 18290, U],
+      ['Kasba Peth', 'कसबा पेठ', 18980, U],
+      ['Mahatma Phule Mandai', 'महात्मा फुले मंडई', 19990, U],
+      ['Swargate', 'स्वारगेट', 21490, U],
+      ['Market Yard', 'मार्केट यार्ड', 22860, U],
+      ['Bibwewadi', 'बिबवेवाडी', 24300, U],
+      ['Padmavati', 'पद्मावती', 25930, U],
+      ['Balaji Nagar', 'बालाजी नगर', 26820, U],
+      ['Katraj', 'कात्रज', 27590, U],
+    ]),
+    1021,
+    ),
+    status: 'Open from PCMC to Swargate, but for Range Hills. The rest is under construction.',
+  },
+
+  // Aqua Line (Line 2), Chandni Chowk → Vitthalawadi: 29 stations, elevated. Its trains' trim is a deeper blue
+  'pune-aqua': {
+    ...route(
+    'pune-aqua',
+    'Aqua Line',
+    'ॲक्वा मार्गिका',
+    { accent: '#1597bd', livery: '#2f86c9', soft: '#a5dbea', ink: '#ffffff' },
+    at([
+      ['Chandni Chowk', 'चांदणी चौक', 0],
+      ['Kothrud Bus Depot', 'कोथरूड बस डेपो', 700],
+      ['Vanaz', 'वनाझ', 2070],
+      ['Anand Nagar', 'आनंद नगर', 3090],
+      ['Paud Phata', 'पौड फाटा', 3990],
+      ['SNDT College', 'एसएनडीटी महाविद्यालय', 4750],
+      ['Garware College', 'गरवारे महाविद्यालय', 5920],
+      ['Deccan Gymkhana', 'डेक्कन जिमखाना', 6800],
+      ['Chhatrapati Sambhaji Udyan', 'छत्रपती संभाजी उद्यान', 7340],
+      ['PMC', 'पुणे महानगरपालिका', 8080],
+      ['District Court', 'जिल्हा न्यायालय', 8750],
+      ['RTO Pune', 'आर.टी.ओ. पुणे', 9660],
+      ['Pune Railway Station', 'पुणे रेल्वे स्थानक', 10500],
+      ['Ruby Hall Clinic', 'रुबी हॉल क्लिनिक', 11170],
+      ['Bund Garden', 'बंड गार्डन', 12290],
+      ['Yerwada', 'येरवडा', 12940],
+      ['Kalyani Nagar', 'कल्याणी नगर', 15070],
+      ['Ramwadi', 'रामवाडी', 16580],
+      ['Viman Nagar', 'विमान नगर', 17990],
+      ['Somnath Nagar', 'सोमनाथ नगर', 18900],
+      ['Kharadi Bypass', 'खराडी बायपास', 19950],
+      ['Tulaja Bhavani Nagar', 'तुळजा भवानी नगर', 21100],
+      ['Ubale Nagar', 'उबाळे नगर', 22300],
+      ['Upper Kharadi Road', 'अप्पर खराडी रस्ता', 23120],
+      ['Wagheshwar Temple', 'वाघेश्वर मंदिर', 25040],
+      ['Wagholi', 'वाघोली', 25560],
+      ['Siddharth Nagar', 'सिद्धार्थ नगर', 26170],
+      ['Bakori Phata', 'बकोरी फाटा', 27510],
+      ['Vitthalawadi', 'विठ्ठलवाडी', 28700],
+    ]),
+    1022,
+    ),
+    status: 'Open from Vanaz to Ramwadi. Chandni Chowk and Kothrud Bus Depot are under construction; the line beyond Ramwadi is approved.',
+  },
+
+  // Pink Line (Line 3), Maan → District Court: 23 stations, elevated, on a third rail
+  'pune-pink': {
+    ...route(
+    'pune-pink',
+    'Pink Line',
+    'गुलाबी मार्गिका',
+    { accent: '#e0218a', livery: '#c4198c', soft: '#f8b4d6', ink: '#ffffff' },
+    at([
+      ['Maan', 'माण', 0],
+      ['Maan - MIDC Circle Phase-II', 'माण - एमआयडीसी सर्कल फेज-II', 940],
+      ['Maan Bus Depot', 'माण बस डेपो', 1950],
+      ['Hinjawadi Phase-II Circle-II', 'हिंजवडी फेज-II सर्कल-II', 2950],
+      ['Hinjawadi Phase-II Circle-I', 'हिंजवडी फेज-II सर्कल-I', 3870],
+      ['Padmabhushan Chowk', 'पद्मभूषण चौक', 5070],
+      ['Shree Shiv Chhatrapati Shivaji Maharaj Chowk Hinjawadi', 'श्री शिवछत्रपती शिवाजी महाराज चौक हिंजवडी', 6150],
+      ['Hinjawadi Phase-I', 'हिंजवडी फेज-I', 7150],
+      ['Wakad Chowk', 'वाकड चौक', 8400],
+      ['Shree Shiv Chhatrapati Sports Complex Mahalunge', 'श्री शिवछत्रपती क्रीडा संकुल महाळुंगे', 9710],
+      ['Mitcon Balewadi', 'मिटकॉन बालेवाडी', 10450],
+      ['R K Laxman Museum Balewadi', 'आर.के. लक्ष्मण संग्रहालय बालेवाडी', 11090],
+      ['Balewadi High Street', 'बालेवाडी हाय स्ट्रीट', 11650],
+      ['Balewadi Phata', 'बालेवाडी फाटा', 12560],
+      ['Baner Gaon', 'बाणेर गाव', 13890],
+      ['Baner Pashan Link Road', 'बाणेर पाषाण जोडरस्ता', 14820],
+      ['Aundh', 'औंध', 16110],
+      ['Sakal Nagar', 'सकाळ नगर', 17450],
+      ['Savitribai Phule Pune University', 'सावित्रीबाई फुले पुणे विद्यापीठ', 18400],
+      ['Bhosale Nagar - RBI', 'भोसले नगर - आरबीआय', 19660],
+      ['Agriculture College', 'कृषी महाविद्यालय', 20320],
+      ['Shivaji Nagar', 'शिवाजी नगर', 21420],
+      ['District Court', 'जिल्हा न्यायालय', 22110],
+    ]),
+    1023,
+    ),
+    status: 'Open since November 2026. A few of its stations are still to open.',
+  },
+}
+
+const PUN_DEPOTS: Record<PunLineId, Depot[]> = {
+  'pune-purple': [{ name: 'Range Hills Depot', local: 'रेंज हिल्स आगार', near: 'Range Hills' }],
+  'pune-aqua': [{ name: 'Vanaz Depot', local: 'वनाझ आगार', near: 'Vanaz' }],
+  'pune-pink': [{ name: 'Maan Depot', local: 'माण आगार', near: 'Maan' }],
+}
+
+/**
+ * The Vande Bharat Express, all over the country on Indian Railways' main lines. The real runs are hundreds of
+ * kilometres long, so the gaps between stops are shortened to a few kilometres each, the longer ones still longer.
+ */
+const VB_COLOURS: Record<VandeLook, Pick<Line, 'accent' | 'livery' | 'soft' | 'ink'>> = {
+  blue: { accent: '#1f45a8', livery: '#1b3a94', soft: '#b9c8f0', ink: '#ffffff' },
+  saffron: { accent: '#d9560f', livery: '#ee6a1c', soft: '#ffd2b3', ink: '#ffffff' },
+  sleeper: { accent: '#b8430c', livery: '#ee6a1c', soft: '#ffd2b3', ink: '#ffffff' },
+}
+const VB_LINES: LineDef[] = VANDE.map(([number, numbers, name, km, kmh, coaches, look, calls]) => {
+  let x = 0
+  const stations = calls.map(([s, at], i): Station => {
+    if (i) x += Math.round((2600 + 25 * Math.min(400, at - calls[i - 1][1])) / 10) * 10
+    return { name: VANDE_STATIONS[s][0], local: VANDE_STATIONS[s][1], x }
+  })
+  const ends = [stations[0], stations[stations.length - 1]]
+  return {
+    id: `vb-${number}`,
+    name: `${name} Vande Bharat${look === 'sleeper' ? ' Sleeper' : ''}`,
+    local: `${ends[0].local} – ${ends[1].local} वंदे भारत`,
+    ...VB_COLOURS[look],
+    stations,
+    ...autoRoute(stations, Number(number), -Infinity, true),
+    depots: [],
+    atGrade: true,
+    vande: { number, numbers, km, kmh, coaches, look },
+  }
+})
+
 const ALL_LINES: Line[] = [
+  ...VB_LINES.map((l): Line => ({ ...l, city: 'vnd' })),
   ...Object.values(BLR_LINES).map((l): Line => ({ ...l, city: 'blr', depots: BLR_DEPOTS[l.id as BlrLineId] })),
   ...Object.values(CHN_LINES).map((l): Line => ({ ...l, city: 'chn', depots: CHN_DEPOTS[l.id as ChnLineId] })),
   ...Object.values(CHS_LINES).map((l): Line => ({ ...l, city: 'chs', depots: CHS_DEPOTS[l.id as ChsLineId] })),
@@ -2849,6 +3024,7 @@ const ALL_LINES: Line[] = [
   ...Object.values(MUM_LINES).map((l): Line => ({ ...l, city: 'mum', depots: MUM_DEPOTS[l.id as MumLineId] })),
   { ...MONO_LINE, city: 'mno', depots: [{ name: 'Wadala Depot', local: 'वडाळा डेपो', near: 'Wadala Depot' }] },
   ...Object.values(MBS_LINES).map((l): Line => ({ ...l, city: 'mbs', depots: MBS_DEPOTS[l.id as MbsLineId] })),
+  ...Object.values(PUN_LINES).map((l): Line => ({ ...l, city: 'pun', depots: PUN_DEPOTS[l.id as PunLineId] })),
   ...Object.values(DEL_LINES).map((l): Line => ({ ...l, city: 'del', depots: DEL_DEPOTS[l.id as DelLineId] })),
   ...Object.values(KOL_LINES).map((l): Line => ({ ...l, city: 'kol', depots: KOL_DEPOTS[l.id as KolLineId] })),
   ...Object.values(KOC_LINES).map((l): Line => ({ ...l, city: 'koc', depots: KOC_DEPOTS[l.id as KocLineId] })),
@@ -2940,6 +3116,11 @@ for (const l of Object.values(LINES)) {
   for (const s of l.stations) {
     const others = Object.values(LINES).filter((o) => o !== l && sameArea(o, l) && o.stations.some((t) => sameStation(t.name, s.name)))
     if (!others.length) continue
+    if (l.vande) { // too many to name at the big stations
+      s.note = `Change here for ${others.length} other Vande Bharat ${others.length > 1 ? 'trains' : 'train'}`
+      s.localNote = `यहाँ से ${others.length} और वंदे भारत ${others.length > 1 ? 'ट्रेनें मिलती हैं' : 'ट्रेन मिलती है'}`
+      continue
+    }
     const city = CITIES[l.city]
     // sections of one line go by its name, except from another section of the same line
     const labels = others.map((o) => (o.group && o.group !== l.group ? o.group : o))
@@ -2998,9 +3179,9 @@ export function setLine(id: LineId) {
   CARS = LINE.cars ?? CITY.cars
   TRAIN_LEN = CARS * CAR_LEN + (CARS - 1) * CAR_GAP
   const water = !!LINE.water
-  LINE_MAX = LINE.water ? (LINE.water.kmh ?? 19) : 80
-  OOS_MAX = LINE.water ? LINE_MAX + 21 : 150
-  DOOR_OFFSETS = water ? BOAT_DOORS : TRAIN_DOORS
+  LINE_MAX = LINE.vande ? LINE.vande.kmh : LINE.water ? (LINE.water.kmh ?? 19) : 80
+  OOS_MAX = LINE.vande ? 180 : LINE.water ? LINE_MAX + 21 : 150 // (Vande Bharat's design speed)
+  DOOR_OFFSETS = LINE.vande ? VANDE_DOORS : water ? BOAT_DOORS : TRAIN_DOORS
   PLATFORM_FROM = water ? -34 : -140
   PLATFORM_TO = water ? 6 : 10
   STATIONS = LINE.stations

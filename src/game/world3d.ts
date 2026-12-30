@@ -9,7 +9,7 @@ import { BoatFactory } from './boat'
 import { Traffic } from './traffic'
 import { BOAT_EYE, BOAT_X, buildCabin, buildShores, gatewayOfIndia, shoreX, Water, WATER_OTHER_X, WATER_Y } from './water'
 import { buildFigure, dress, HIP_Y, NOMINAL_HEIGHT, poseHoldRail, poseSit, poseUpright, randomLook, setOpacity, type Figure, type Look } from './people'
-import { CITY, CARS, CAR_GAP, CAR_LEN, DOOR_OFFSETS, depotSites, doorPositions, LIMIT_ZONES, LINE_MAX, PLATFORM_FROM, PLATFORM_TO, STATIONS, LINE, LINES, words, terminusOf, tunnels, type DepotSite, type Dir, type Line, type LineId } from './data'
+import { CITY, CARS, CAR_GAP, CAR_LEN, carDoors, DOOR_OFFSETS, depotSites, doorPositions, LIMIT_ZONES, LINE_MAX, PLATFORM_FROM, PLATFORM_TO, STATIONS, LINE, LINES, words, terminusOf, tunnels, type DepotSite, type Dir, type Line, type LineId } from './data'
 
 // World axes: x = sideways (platforms on the left, x < 0), y = up (rail top = 0), z = -distance along the line.
 // Everything is modelled straight; ./track bends it onto the curving line when drawn.
@@ -21,8 +21,8 @@ const THIRD_RAIL = 1.45
 /** Overhead line (CMRL's 25 kV AC): the contact wire's height over the rail, and the catenary's messenger wire above it */
 const WIRE_Y = 4.95
 const MESSENGER_Y = 6.05
-/** Chennai's, Mumbai's and Delhi's trains take power from an overhead wire through a pantograph; Bengaluru's, Kochi's, Gurugram's and Kolkata's from a third rail */
-const overhead = () => CITY.train !== 'boat' && CITY.train !== 'bmrcl' && CITY.train !== 'kmrl' && CITY.train !== 'rmg' && CITY.train !== 'kolkata' && CITY.train !== 'mono'
+/** Chennai's, Mumbai's, Pune's and Delhi's trains take power from an overhead wire through a pantograph; Bengaluru's, Kochi's, Gurugram's, Kolkata's and the Pink Line's in Pune from a third rail */
+const overhead = (line: LineId = LINE.id) => line !== 'pune-pink' && CITY.train !== 'boat' && CITY.train !== 'bmrcl' && CITY.train !== 'kmrl' && CITY.train !== 'rmg' && CITY.train !== 'kolkata' && CITY.train !== 'mono'
 /** Which of the modelled trains runs on this line */
 function trainStyle(line: LineId): Style {
   switch (CITY.train) {
@@ -38,6 +38,12 @@ function trainStyle(line: LineId): Style {
       return line === 'kk-green' ? 'dmrc' : 'medha'
     case 'mumbai':
       return line === 'mum-aqua' ? 'kmrl' : 'mumbai' // the Aqua Line's are Alstom's
+    case 'pune':
+      return line === 'pune-pink' ? 'pune-alstom' : 'pune'
+    case 'vande': {
+      const look = LINES[line].vande?.look
+      return look === 'saffron' ? 'vande-saffron' : look === 'sleeper' ? 'vande-sleeper' : 'vande'
+    }
     case 'boat':
       throw new Error('the Water Metros run boats')
     default:
@@ -171,7 +177,7 @@ const UP = new THREE.Vector3(0, 1, 0)
 const CROSS_PLAT = PLATFORM_TO - PLATFORM_FROM + 10
 /** Passenger's eye: standing in the aisle of a middle car, a little off-centre (trains differ in length by city) */
 const saloonCar = () => Math.floor((CARS - 1) / 2)
-const saloonEye = () => WATER ? BOAT_EYE : new THREE.Vector3(0.35, 2.75, saloonCar() * (CAR_LEN + CAR_GAP) + 8)
+const saloonEye = () => WATER ? BOAT_EYE : new THREE.Vector3(LINE.vande ? (LINE.vande.look === 'sleeper' ? 0.5 : 0) : 0.35, 2.75, saloonCar() * (CAR_LEN + CAR_GAP) + 8)
 
 /** The shadow map covers this far either side of the train (m) */
 const SHADOW_R = 70
@@ -199,6 +205,8 @@ const trainNumbers = new Map<string, string>()
  * gives the same number every time, so a train keeps its number between visits.
  */
 function trainNumber(seed: number, lineId: string) {
+  // an express goes by its service's number, and the one coming the other way by the return one
+  if (LINE.vande) return seed === 99 ? LINE.vande.number.slice(0, 3) + LINE.vande.numbers.slice(-2) : LINE.vande.number
   const key = `${lineId}:${seed}`
   const known = trainNumbers.get(key)
   if (known) return known
@@ -896,7 +904,7 @@ export class World3D {
   /** Platform clocks below the street, redrawn as the minute turns */
   private clocks: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; shown: string }[] = []
   private saloon: THREE.Group | null = null
-  private saloonDoors: { mesh: THREE.Mesh; d: number; dir: 1 | -1 }[] = []
+  private saloonDoors: { mesh: THREE.Mesh; d: number; dir: 1 | -1; single?: boolean }[] = []
   private saloonPis: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; label: string } | null = null
 
   constructor(canvas: HTMLCanvasElement, limitAt: (g: Game) => number, opts: { passenger?: boolean; seed?: number; quality?: Quality } = {}) {
@@ -1550,6 +1558,9 @@ export class World3D {
     const one = new THREE.Vector3(1, 1, 1)
     const S0 = LINE_START - 300
     const S1 = LINE_END + 300
+    /** The expresses leave the towns behind between stations */
+    const country = (x: number) => !!LINE.vande && !this.nearStation(x, 700)
+    if (LINE.vande) this.buildFields(rnd)
 
     // scrub and weeds between the banks and the walls
     const scrub = new THREE.MeshStandardMaterial({ color: '#7d8a4a', roughness: 1 })
@@ -1562,6 +1573,7 @@ export class World3D {
     for (const wx of [WALL_L, WALL_R]) {
       let a = S0
       const gaps = STATIONS.map((st) => [st.x + PLATFORM_FROM - 30, st.x + PLATFORM_TO + 30])
+      if (LINE.vande) for (let i = 0; i + 1 < STATIONS.length; i++) gaps.push([STATIONS[i].x + PLATFORM_TO + 700, STATIONS[i + 1].x + PLATFORM_FROM - 700])
       if (wx > 0) for (const d of this.depots) gaps.push([Math.min(d.ramp, d.from) - 160, Math.max(d.ramp, d.to) + 20])
       gaps.sort((g1, g2) => g1[0] - g2[0])
       for (const [p, q2] of [...gaps, [S1, S1]]) {
@@ -1586,7 +1598,7 @@ export class World3D {
           const w = 6 + rnd() * 8
           const d = 7 + rnd() * 8
           const mid = x + w / 2
-          if (!(side > 0 && this.inDepot(mid, 20 + w / 2))) {
+          if (!(side > 0 && this.inDepot(mid, 20 + w / 2)) && !(country(mid) && rnd() > 0.035)) {
             const floors = Math.min(5, 1 + Math.floor(rnd() * (row === 0 ? 2.5 : 3.6) + row * 0.6))
             const h = floors * 3.1
             const near = side < 0 ? -WALL_L + 3 : WALL_R + 3
@@ -1636,7 +1648,7 @@ export class World3D {
       let x = S0
       while (x < S1) {
         x += 12 + rnd() * 40
-        if (this.nearStation(x, 15) || this.inDepot(x, 20)) continue
+        if (this.nearStation(x, 15) || this.inDepot(x, 20) || (country(x) && rnd() < 0.55)) continue
         const n = 1 + Math.floor(rnd() * 3)
         for (let k = 0; k < n; k++) palms.push({ x: lo + rnd() * (hi - lo), s: x + k * (2 + rnd() * 3), h: 7 + rnd() * 6, lean: 0.04 + rnd() * 0.14, dir: rnd() * Math.PI * 2 })
       }
@@ -1655,6 +1667,44 @@ export class World3D {
     })
     this.add(trunks, true, false)
     this.add(crowns, true, false)
+  }
+
+  /** Farmland either side of an express's line: strips of paddy, wheat, mustard and ploughed earth, with trees along the bunds */
+  private buildFields(rnd: () => number) {
+    const crops = ['#7f9a3f', '#93a84a', '#a9a652', '#c2a94e', '#6f8f3a', '#9a7c55', '#b08d5f', '#d2bb3d']
+    const plots: THREE.Matrix4[] = []
+    const tints: string[] = []
+    const trees: THREE.Matrix4[] = []
+    const q = new THREE.Quaternion()
+    for (const side of [-1, 1]) {
+      for (const [lo, deep] of [[26, 60], [89, 90], [183, 130]]) {
+        let x = LINE_START - 300
+        while (x < LINE_END + 300) {
+          const w = 60 + rnd() * 130
+          if (!this.nearStation(x + w / 2, 700 + w / 2)) {
+            plots.push(new THREE.Matrix4().compose(new THREE.Vector3(side * (lo + deep / 2), GROUND_Y + 0.04, -(x + w / 2)), q, new THREE.Vector3(deep, 1, w)))
+            tints.push(crops[Math.floor(rnd() * crops.length)])
+            for (let k = 0; k < 2; k++) if (rnd() < 0.5) {
+              const s = 2.2 + rnd() * 2.6
+              trees.push(new THREE.Matrix4().compose(new THREE.Vector3(side * (lo + deep + 1.5 - rnd() * 3), GROUND_Y, -(x + rnd() * w)), q, new THREE.Vector3(s, s * (0.9 + rnd() * 0.4), s)))
+            }
+          }
+          x += w + 3
+        }
+      }
+    }
+    const col = new THREE.Color()
+    const field = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.05, 1), new THREE.MeshStandardMaterial({ roughness: 1 }), plots.length)
+    plots.forEach((m, i) => (field.setMatrixAt(i, m), field.setColorAt(i, col.set(tints[i]))))
+    this.add(field, false, true)
+    // broad round-headed trees, mango and neem, each a trunk and three clumps of leaves
+    const leaf = mergeGeometries([[0, 1.7, 0, 1], [0.6, 1.35, 0.3, 0.72], [-0.55, 1.4, -0.35, 0.75]].map(([a, b, c, s]) => new THREE.IcosahedronGeometry(s, 1).scale(1, 0.8, 1).translate(a, b, c)))
+    const crowns = new THREE.InstancedMesh(leaf, new THREE.MeshStandardMaterial({ roughness: 1 }), trees.length)
+    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.14, 1.2, 6).translate(0, 0.6, 0), new THREE.MeshStandardMaterial({ color: '#6b5842', roughness: 1 }), trees.length)
+    const greens = ['#476b2c', '#55792f', '#3d6029', '#628539']
+    trees.forEach((m, i) => (crowns.setMatrixAt(i, m), crowns.setColorAt(i, col.set(greens[i % 4])), trunks.setMatrixAt(i, m)))
+    this.add(crowns, true, false)
+    this.add(trunks, true, false)
   }
 
   /**
@@ -3027,7 +3077,7 @@ export class World3D {
     if (!metro) this.metros.set(style, (metro = new MetroFactory(this.env.texture, style)))
     const color = MONO ? monoLivery(seed).livery : CITY.train === 'bmrcl' || CITY.train === 'dmrc' ? paint.accent : paint.livery
     const t = metro.build(CARS, CAR_GAP, color, dest, num, frontLamp, rearLamp)
-    this.addPantographs(t.cars.map((c) => c.car))
+    this.addPantographs(t.cars.map((c) => c.car), paint.id)
     this.root.add(t.group)
     return { num, group: t.group, cars: t.cars, frontLamp, rearLamp, doorT: 0, setDest: t.setDest }
   }
@@ -3041,8 +3091,8 @@ export class World3D {
   }
 
   /** Where the power is overhead: a pantograph on each of the two middle cars, at their outer ends, up against the wire */
-  private addPantographs(cars: THREE.Object3D[]) {
-    if (!overhead() || cars.length < 3) return
+  private addPantographs(cars: THREE.Object3D[], line: LineId) {
+    if (!overhead(line) || cars.length < 3) return
     cars[1].add(this.buildPantograph(CAR_LEN * 0.78, -1))
     cars[cars.length - 2].add(this.buildPantograph(CAR_LEN * 0.22, 1))
   }
@@ -3322,7 +3372,7 @@ export class World3D {
       this.train.doorT = g.doorT
       // the leaves slide apart along the outside of the body
       for (const c of this.train.cars) {
-        c.leaves[0].position.x = -0.68 * g.doorT
+        c.leaves[0].position.x = -(LINE.vande ? 0.9 : 0.68) * g.doorT
         c.leaves[1].position.x = 0.68 * g.doorT
       }
     }
@@ -3343,7 +3393,7 @@ export class World3D {
       this.other.setDest(STATIONS[terminusOf(-d as Dir)].local)
       this.otherZ = frontZ - d * (WATER ? 450 + this.rand() * 500 : 1400 + this.rand() * 900)
     }
-    this.otherZ += (WATER ? LINE_MAX / 4.4 : 16) * d * dt
+    this.otherZ += (WATER ? LINE_MAX / 4.4 : LINE.vande ? LINE_MAX / 4.5 : 16) * d * dt
     if ((this.otherZ - frontZ) * d > 400) this.otherZ = frontZ - d * (WATER ? 450 + this.rand() * 500 : 1400 + this.rand() * 900)
     this.other.group.position.z = this.otherZ
 
@@ -4620,6 +4670,13 @@ export class World3D {
     for (const x of [-0.78, 0.78]) box(0.24, 0.03, CAR_LEN - 1, glow, x, ROOF - 0.04, zc)
     box(0.42, 0.02, CAR_LEN - 1, dark, 0, ROOF - 0.03, zc)
 
+    if (LINE.vande) {
+      this.furnishExpress(S, Z, LINE.vande.look === 'sleeper')
+      S.visible = false
+      train.add(S)
+      return S
+    }
+
     // door openings along the coach (car-local u), and the wall/seat runs between them
     const doors = DOOR_OFFSETS
     const gaps: [number, number][] = []
@@ -4742,6 +4799,136 @@ export class World3D {
     return S
   }
 
+  /**
+   * The inside of a Vande Bharat coach, over the floor and ceiling already there: rows of reclining seats two either
+   * side of the aisle, big windows and luggage racks; or in the sleeper, bays of berths three high across the coach
+   * on one side and two high along the other
+   */
+  private furnishExpress(S: THREE.Group, Z: (u: number) => number, sleeper: boolean) {
+    const [FLOOR, ROOF, HALF] = [1.12, 3.68, 1.32]
+    const std = (color: string, glow = 0.3, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, emissive: color, emissiveIntensity: glow * 0.5, ...o })
+    const cream = std('#ece9e2', 0.7)
+    const cloth = std(sleeper ? '#b5622c' : '#27457f')
+    const head = std(sleeper ? '#d8cdbb' : '#dfe3ea')
+    const shell = std('#4a4e55')
+    const metal = std('#c9ced4', 0.3, { metalness: 0.7, roughness: 0.3 })
+    const dark = std('#23262b')
+    const pane = new THREE.MeshStandardMaterial({ color: '#232a33', metalness: 0.5, roughness: 0.1, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+    /** Boxes of one material, gathered into one mesh: [width, height, length, x, y, metres along the car] */
+    const lots = new Map<THREE.Material, THREE.BufferGeometry[]>()
+    const box = (m: THREE.Material, w: number, h: number, d: number, x: number, y: number, u: number, tilt = 0) => {
+      const g = new THREE.BoxGeometry(w, h, d)
+      if (tilt) g.rotateX(tilt)
+      g.translate(x, y, Z(u))
+      lots.set(m, [...(lots.get(m) ?? []), g])
+    }
+    const doors = carDoors(saloonCar())
+    const [A, B] = [doors[0] + 0.85, doors[1] - 0.85] // the seating, between the vestibules
+    const mid = (A + B) / 2
+    for (const s of [-1, 1]) {
+      const x = s * HALF
+      box(cream, 0.06, 1.0, B - A, x, FLOOR + 0.5, mid)
+      box(cream, 0.06, 0.56, B - A, x, ROOF - 0.26, mid)
+      const n = Math.max(1, Math.round((B - A + 0.6) / 1.75))
+      for (let k = 0; k <= n; k++) box(cream, 0.07, 1.1, 0.12, x, 2.66, A + ((B - A) * k) / n)
+      box(pane, 0.01, 1.06, B - A, x, 2.66, mid)
+      // the vestibules' walls, either side of the doors
+      for (const d of doors) for (const e of [-1, 1]) {
+        const [a, b] = e < 0 ? [d < 11 ? 0.05 : B, d - 0.46] : [d + 0.46, d < 11 ? A : CAR_LEN - 0.05]
+        box(cream, 0.06, ROOF - FLOOR, b - a, x, (FLOOR + ROOF) / 2, (a + b) / 2)
+      }
+      for (const d of doors) {
+        box(cream, 0.06, 0.32, 0.92, x, ROOF - 0.16, d)
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.04, 2.24, 0.92), cream)
+        leaf.position.set(x - s * 0.02, FLOOR + 1.12, Z(d))
+        const w = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 1.0), std('#5d7488', 0.8))
+        w.rotation.y = (-s * Math.PI) / 2
+        w.position.set(-s * 0.025, 0.42, 0)
+        leaf.add(w)
+        S.add(leaf)
+        if (s < 0) this.saloonDoors.push({ mesh: leaf, d: d, dir: -1, single: true })
+      }
+    }
+    // glass partitions with an open sliding door, and the next-station displays over them
+    const { screen } = this.nextStopScreen()
+    for (const [u, f] of [[A, 1], [B, -1]] as const) {
+      const c = sleeper ? 0.5 : 0
+      for (const [a, b] of [[-HALF, c - 0.36], [c + 0.36, HALF]]) box(cream, b - a, ROOF - FLOOR, 0.05, (a + b) / 2, (FLOOR + ROOF) / 2, u)
+      box(cream, 0.72, 0.5, 0.05, c, ROOF - 0.25, u)
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.24), screen)
+      p.position.set(sleeper ? 0.3 : 0, ROOF - 0.24, Z(u) - f * 0.04)
+      if (f > 0) p.rotation.y = Math.PI
+      S.add(p)
+    }
+    // the gangways to the next coaches
+    for (const u of [0.05, CAR_LEN - 0.05]) {
+      for (const s of [-1, 1]) box(cream, HALF - 0.5, ROOF - FLOOR, 0.06, (s * (HALF + 0.5)) / 2, (FLOOR + ROOF) / 2, u)
+      box(cream, 1.0, 0.5, 0.06, 0, ROOF - 0.25, u)
+    }
+    const rnd = mulberry(5)
+    const person = (x: number, u: number, facing: number, seat: number) => {
+      const f = buildFigure({ color: '#222', intensity: 0.4 })
+      dress(f, randomLook(rnd))
+      poseSit(f)
+      f.root.position.set(x, seat + 0.05 - HIP_Y * (f.look!.height / NOMINAL_HEIGHT), Z(u))
+      f.root.rotation.y = facing
+      S.add(f.root)
+    }
+    if (sleeper) {
+      const PITCH = 1.95
+      const n = Math.floor((B - A - 0.2) / PITCH)
+      const start = mid - (n * PITCH) / 2
+      for (let k = 0; k <= n; k++) {
+        const u = start + k * PITCH
+        box(cream, 1.4, ROOF - FLOOR - 0.35, 0.05, -0.62, (FLOOR + ROOF) / 2 - 0.17, u)
+        for (const e of [-1, 1]) {
+          if ((k === 0 && e < 0) || (k === n && e > 0)) continue
+          for (const y of [FLOOR + 0.44, FLOOR + 1.18, FLOOR + 1.84]) {
+            box(shell, 1.4, 0.05, 0.62, -0.61, y - 0.07, u + e * 0.33)
+            box(cloth, 1.38, 0.09, 0.6, -0.61, y, u + e * 0.33)
+            box(head, 0.32, 0.09, 0.46, -1.08, y + 0.08, u + e * 0.33)
+          }
+          if (rnd() < 0.7) person(-0.95 + rnd() * 0.7, u + e * 0.36, e > 0 ? Math.PI : 0, FLOOR + 0.49)
+        }
+        for (const y of [1.0, 1.5, 2.0]) box(metal, 0.03, 0.03, 0.3, 0.11, FLOOR + y, u + 0.33) // the ladder to the upper berths
+        if (k === n) continue
+        for (const y of [FLOOR + 0.44, FLOOR + 1.6]) { // along the other side
+          box(shell, 0.4, 0.05, PITCH - 0.12, 1.1, y - 0.07, u + PITCH / 2)
+          box(cloth, 0.38, 0.09, PITCH - 0.16, 1.1, y, u + PITCH / 2)
+          box(head, 0.32, 0.08, 0.32, 1.1, y + 0.08, u + 0.3)
+        }
+        box(cream, 0.4, 0.75, 0.04, 1.1, FLOOR + 0.55, u)
+      }
+    } else {
+      const PITCH = 0.96
+      const n = Math.floor((B - A - 0.7) / PITCH)
+      for (let k = 0; k <= n; k++) {
+        const u = A + 0.5 + k * PITCH
+        for (const s of [-1, 1]) {
+          for (const x of [0.61, 1.07]) {
+            box(cloth, 0.42, 0.12, 0.46, s * x, FLOOR + 0.44, u + 0.02)
+            box(cloth, 0.42, 0.62, 0.1, s * x, FLOOR + 0.8, u - 0.25, 0.14)
+            box(shell, 0.43, 0.7, 0.03, s * x, FLOOR + 0.76, u - 0.31, 0.14)
+            box(cloth, 0.38, 0.2, 0.1, s * x, FLOOR + 1.14, u - 0.31, 0.14)
+            box(head, 0.3, 0.13, 0.115, s * x, FLOOR + 1.17, u - 0.312, 0.14)
+            box(dark, 0.36, 0.025, 0.2, s * x, FLOOR + 0.74, u - 0.41) // tray on the back
+            if (rnd() < 0.5) person(s * x, u - 0.02, Math.PI * 0, FLOOR + 0.5)
+          }
+          for (const x of [0.385, 0.84, 1.29]) box(shell, 0.045, 0.05, 0.4, s * x, FLOOR + 0.66, u)
+          box(metal, 0.7, 0.05, 0.3, s * 0.86, FLOOR + 0.2, u)
+        }
+      }
+      for (const s of [-1, 1]) {
+        // racks with a few bags on them, and a rail along the edge
+        box(pane, 0.42, 0.03, B - A - 0.2, s * 1.08, 3.18, mid)
+        box(metal, 0.03, 0.05, B - A - 0.2, s * 0.86, 3.2, mid)
+        for (let u = A + 0.6; u < B - 0.6; u += 0.5 + rnd() * 1.4) box(rnd() < 0.5 ? dark : rnd() < 0.5 ? cloth : std(rnd() < 0.5 ? '#7d2f2f' : '#3d5a43'), 0.32, 0.2 + rnd() * 0.08, 0.34 + rnd() * 0.24, s * 1.08, 3.31, u)
+      }
+    }
+    for (const [m, list] of lots) S.add(new THREE.Mesh(mergeGeometries(list), m))
+    S.traverse((o) => ((o.castShadow = false), (o.receiveShadow = false)))
+  }
+
   /** The next-station display shown inside the coach (shared by all its screens, redrawn when the station changes) */
   private nextStopScreen() {
     const canvas = document.createElement('canvas')
@@ -4758,7 +4945,7 @@ export class World3D {
     // doors slide with the real door state (platform side only)
     const o = 0.68 * g.doorT
     const z0 = saloonCar() * (CAR_LEN + CAR_GAP)
-    for (const dl of this.saloonDoors) dl.mesh.position.z = z0 + CAR_LEN - (dl.d + dl.dir * (0.35 + o))
+    for (const dl of this.saloonDoors) dl.mesh.position.z = z0 + CAR_LEN - (dl.d + (dl.single ? -(0.9 / 0.68) * o : dl.dir * (0.35 + o)))
     // next-station display
     const pis = this.saloonPis!
     const st = g.dwell ? STATIONS[g.dwell.station] : STATIONS[g.target]
@@ -4827,7 +5014,8 @@ export class World3D {
     const cy = 135
     const a0 = Math.PI * 0.75
     const a1 = Math.PI * 2.25
-    const ang = (v: number) => a0 + (Math.min(v, WATER ? LINE_MAX + 6 : 90) / (WATER ? LINE_MAX + 6 : 90)) * (a1 - a0)
+    const full = WATER ? LINE_MAX + 6 : LINE.vande ? LINE_MAX + 20 : 90
+    const ang = (v: number) => a0 + (Math.min(v, full) / full) * (a1 - a0)
     c.lineWidth = 16
     c.strokeStyle = '#2a3038'
     c.beginPath()

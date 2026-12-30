@@ -294,9 +294,9 @@ function sitter(p: Parts, shirt: string | null, y: number, z: number, x: number,
 
 function auto(area: string): Kind {
   const p = newParts()
-  // Bengaluru's, Delhi's and Kolkata's autos are green under a yellow hood, Chennai's yellow all over, Mumbai's and Kochi's black under yellow
+  // Bengaluru's, Delhi's and Kolkata's autos are green under a yellow hood, Chennai's yellow all over, Mumbai's, Pune's and Kochi's black under yellow
   const hood = area === 'Chennai' ? '#e3aa12' : '#e8b51c'
-  const body = area === 'Bengaluru' || area === 'Delhi' || area === 'Kolkata' ? '#1f6b3a' : area === 'Mumbai' || area === 'Kochi' ? '#17181a' : '#e3aa12'
+  const body = area === 'Bengaluru' || area === 'Delhi' || area === 'Kolkata' ? '#1f6b3a' : area === 'Mumbai' || area === 'Pune' || area === 'Kochi' ? '#17181a' : '#e3aa12'
   // tub: narrow at the front wheel, wide at the back seat
   const tub: Level[] = [
     { y: 0.3, z0: -1.18, z1: 0.98, w: 0.62, wf: 0.22, r: 0.14, bow: 0.06 },
@@ -380,7 +380,7 @@ function bus(area: string): Kind {
   p.trim.tint(BLACK).box(2.2, 0.18, 0.12, 0, 0.45, 5.6).box(2.2, 0.18, 0.12, 0, 0.45, -5.52)
   p.trim.tint('#e9c52a').box(0.5, 0.12, 0.02, 0, 0.62, 5.63)
   p.trim.tint(SILVER).box(1.5, 0.16, 2.4, 0, 3.17, -2)
-  const colors = area === 'Mumbai' ? ['#a8161b'] : area === 'Chennai' ? ['#a3201f', '#1d5a94', '#a3201f'] : area === 'Kochi' ? ['#a3201f', '#2466a8'] : area === 'Kolkata' ? ['#1f5fa8', '#e3b021', '#1f5fa8'] : area === 'Delhi' ? ['#2c7a4a', '#a3201f', '#2466a8'] : ['#1d5a9c', '#1d5a9c', '#2c7a4a']
+  const colors = area === 'Mumbai' ? ['#a8161b'] : area === 'Chennai' ? ['#a3201f', '#1d5a94', '#a3201f'] : area === 'Pune' ? ['#b3261e', '#2466a8'] : area === 'Kochi' ? ['#a3201f', '#2466a8'] : area === 'Kolkata' ? ['#1f5fa8', '#e3b021', '#1f5fa8'] : area === 'Delhi' ? ['#2c7a4a', '#a3201f', '#2466a8'] : ['#1d5a9c', '#1d5a9c', '#2c7a4a']
   return {
     parts: p,
     wheels: [-1, 1].flatMap((x): Wheel[] => [[x * 1.1, 3.35, 0.5, 0.28], [x * 1.05, -3.1, 0.5, 0.42]]),

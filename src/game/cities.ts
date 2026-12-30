@@ -1,8 +1,8 @@
 // The cities in the game: everything that differs between Namma Metro (Bengaluru), Chennai Metro,
-// Mumbai Metro, Delhi Metro, Kochi Metro and the Water Metros, apart from the lines themselves: the language on the boards and in the
+// Mumbai Metro, Pune Metro, Delhi Metro, Kochi Metro and the Water Metros, apart from the lines themselves: the language on the boards and in the
 // announcements, the operator's name, and the trains it runs.
 
-export type City = 'blr' | 'chn' | 'chs' | 'cmo' | 'mum' | 'mno' | 'mbs' | 'del' | 'koc' | 'kwm' | 'mwm' | 'ggn' | 'kol'
+export type City = 'blr' | 'chn' | 'chs' | 'cmo' | 'mum' | 'mno' | 'mbs' | 'del' | 'koc' | 'kwm' | 'mwm' | 'ggn' | 'kol' | 'pun' | 'vnd'
 /** The city's own language, shown above the English (BCP 47 code, also used to pick a voice) */
 export type LocalLang = 'kn' | 'ta' | 'mr' | 'hi' | 'ml' | 'bn'
 
@@ -31,9 +31,10 @@ export interface CityInfo {
    * the suburban EMUs (white with violet bands in Chennai, white and purple with a yellow front in Mumbai), Mumbai's stainless sets with the
    * nose and stripes in the line's colour, Delhi's steel sets with a band in the line's colour, the monorails' straddle-beam trains, each in one of the city's bright colours,
    * the Water Metros' electric boats, Gurugram's short silver and blue sets, or Kolkata's
-   * blue and silver sets with a red band (steel and green on the Green Line)
+   * blue and silver sets with a red band (steel and green on the Green Line), or Pune's black-faced aluminium sets
+   * edged in the line's colour (magenta ones on the Pink Line), or the long-nosed Vande Bharat Express
    */
-  train: 'bmrcl' | 'cmrl' | 'emu' | 'mumbai' | 'mono' | 'dmrc' | 'kmrl' | 'boat' | 'rmg' | 'kolkata'
+  train: 'bmrcl' | 'cmrl' | 'emu' | 'mumbai' | 'mono' | 'dmrc' | 'kmrl' | 'boat' | 'rmg' | 'kolkata' | 'pune' | 'vande'
   /** Words on the signs and screens, in the local language */
   text: {
     platform: string
@@ -66,7 +67,7 @@ export interface CityInfo {
   }
 }
 
-const CITY_LIST: Omit<Record<City, CityInfo>, 'chs' | 'cmo' | 'mno' | 'mbs' | 'kwm' | 'mwm' | 'ggn'> = {
+const CITY_LIST: Omit<Record<City, CityInfo>, 'chs' | 'cmo' | 'mno' | 'mbs' | 'kwm' | 'mwm' | 'ggn' | 'pun' | 'vnd'> = {
   blr: {
     id: 'blr',
     name: 'Bengaluru',
@@ -171,8 +172,8 @@ const CITY_LIST: Omit<Record<City, CityInfo>, 'chs' | 'cmo' | 'mno' | 'mbs' | 'k
       thankYou: 'धन्यवाद',
       lineWord: ' मार्गिका',
       changeFor: (colours) => {
-        // before a postposition the colour word inflects: पिवळी → पिवळ्या, निळी → निळ्या, हिरवी → हिरव्या
-        const c = colours.map((w) => w.replace(/^(पिवळ|निळ|हिरव)ी/, '$1्या'))
+        // before a postposition the colour word inflects: पिवळी → पिवळ्या, निळी → निळ्या, हिरवी → हिरव्या, जांभळी → जांभळ्या
+        const c = colours.map((w) => w.replace(/^(पिवळ|निळ|हिरव|जांभळ)ी/, '$1्या'))
         return c.length === 1 ? `${c[0]} मार्गिकेसाठी येथे बदला` : `${c.join(' आणि ')} मार्गिकांसाठी येथे बदला`
       },
     },
@@ -413,4 +414,29 @@ const GGN: CityInfo = {
   text: { ...CITY_LIST.del.text, welcome: 'गुरुग्राम मेट्रो में आपका स्वागत है' },
 }
 
-export const CITIES: Record<City, CityInfo> = { blr: CITY_LIST.blr, chn: CITY_LIST.chn, chs: CHS, cmo: CMO, mum: CITY_LIST.mum, mno: MNO, mbs: MBS, del: CITY_LIST.del, kol: CITY_LIST.kol, koc: CITY_LIST.koc, kwm: KWM, mwm: MWM, ggn: GGN }
+/** Pune Metro: Marathi, on 3-coach trains */
+const PUN: CityInfo = {
+  ...CITY_LIST.mum,
+  id: 'pun',
+  name: 'Pune',
+  area: 'Pune',
+  brand: 'Pune Metro',
+  cars: 3,
+  train: 'pune',
+  text: { ...CITY_LIST.mum.text, welcome: 'पुणे मेट्रोमध्ये आपले स्वागत आहे' },
+}
+
+/** The Vande Bharat Express: Indian Railways' fast day trains (and three night ones). Hindi, on 6 of the real trains' 8, 16 or 20 coaches */
+const VND: CityInfo = {
+  ...CITY_LIST.del,
+  id: 'vnd',
+  name: 'Vande Bharat',
+  area: 'Indian Railways',
+  brand: 'Indian Railways',
+  tagline: 'Expresses across India',
+  cars: 6,
+  train: 'vande',
+  text: { ...CITY_LIST.del.text, welcome: 'वंदे भारत एक्सप्रेस में आपका स्वागत है' },
+}
+
+export const CITIES: Record<City, CityInfo> = { blr: CITY_LIST.blr, chn: CITY_LIST.chn, chs: CHS, cmo: CMO, mum: CITY_LIST.mum, mno: MNO, mbs: MBS, pun: PUN, del: CITY_LIST.del, kol: CITY_LIST.kol, koc: CITY_LIST.koc, kwm: KWM, mwm: MWM, ggn: GGN, vnd: VND }

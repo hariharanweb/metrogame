@@ -44,7 +44,10 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   /** Yards are only built where the line is above ground (as in World3D) */
   const inOpen = (d: (typeof depots)[number]) =>
     !tunnels().some((t) => t.from < Math.max(d.ramp, d.to) + 300 && t.to > Math.min(d.ramp, d.from) - 300)
-  const depotNote = LINE.water
+  const vb = LINE.vande
+  const depotNote = vb
+    ? `<p class="ov-depots">🚄 Trains <b>${vb.numbers}</b>: ${vb.km} km, ${vb.coaches} coaches, up to ${vb.kmh} km/h${vb.look === 'sleeper' ? ', overnight' : ''}. Here the run is shortened to ${Math.round(STATIONS[STATIONS.length - 1].x / 1000)} km and the train to 6 coaches; the stops and top speed are the real ones.</p>`
+    : LINE.water
     ? `<p class="ov-depots">🔋 ${CITY.id === 'mwm' ? 'Planned, not yet built: the first phase is due by 2029. Route lengths and boats are estimates. Top speed here 20 knots (37 km/h).' : 'Battery-electric boats for 100 passengers, built at Cochin Shipyard. Top speed 10 knots (19 km/h).'}</p>`
     : depots.length
     ? `<p class="ov-depots">🏭 ${depots.length > 1 ? 'Depots' : 'Depot'}: ${depots.map((d) => `<b>${esc(d.name.replace(/ (Depot|Car Shed)$/, ''))}</b> (by ${esc(d.near)})`).join(' · ')}.${depots.some(inOpen) ? ' Look out for the yard beside the line.' : ''}</p>`
@@ -61,9 +64,12 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
   /** Links to play the other lines, the city first: changing the route rebuilds the page for that line */
   const pickLine = (l: (typeof LINES)[LineId]) =>
     `<a href="#/${passenger ? 'ride' : 'play'}/${l.id}" class="${l.id === LINE.id ? 'on' : ''}" style="--c:${l.accent}"><i></i>${esc(l.name)}<small>${esc(l.stations[0].name)} – ${esc(l.stations[l.stations.length - 1].name)}</small></a>`
+  /** One of the Vande Bharat services, found by typing any station it calls at, or its number */
+  const pickVande = (l: (typeof LINES)[LineId]) =>
+    `<a href="#/${passenger ? 'ride' : 'play'}/${l.id}" class="${l.id === LINE.id ? 'on' : ''}" style="--c:${l.accent}" data-find="${esc(`${l.name} ${l.vande!.numbers} ${l.stations.map((s) => `${s.name} ${s.local}`).join(' ')}`.toLowerCase())}"><i></i>${esc(l.name.replace(' Vande Bharat', ''))}<small>${l.vande!.numbers} · ${l.vande!.km} km</small></a>`
   const linePicker = `<div class="city-pick">${(Object.keys(CITIES) as City[])
     .map((c) => `<a href="#/${passenger ? 'ride' : 'play'}/${linesOf(c)[0].id}" class="${c === CITY.id ? 'on' : ''}"><b>${esc(CITIES[c].name)}</b><small>${esc(CITIES[c].tagline ?? CITIES[c].brand)}</small></a>`)
-    .join('')}</div><div class="line-pick">${linesOf(CITY.id).map(pickLine).join('')}</div>`
+    .join('')}</div>${vb ? `<input class="line-find" type="search" placeholder="Find a train: station or number" aria-label="Find a train by station or number" autocomplete="off">` : ''}<div class="line-pick${vb ? ' many' : ''}">${linesOf(CITY.id).map(vb ? pickVande : pickLine).join('')}</div>`
   /** A phone-sized screen: shorter labels on the buttons */
   const small = matchMedia('(max-width: 560px), (max-height: 480px)')
   /** A touch-first device: prompts name the buttons instead of the keys. iPads count even with a
@@ -306,6 +312,12 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
 
   // ---------- overlay screens ----------
 
+  // the search box over the Vande Bharat's trains: every word typed has to be in a train's name, number or stops
+  overlay.addEventListener('input', (e) => {
+    if (!(e.target instanceof HTMLInputElement) || !e.target.classList.contains('line-find')) return
+    const want = e.target.value.toLowerCase().split(/\s+/).filter(Boolean)
+    for (const a of overlay.querySelectorAll<HTMLElement>('.line-pick a')) a.hidden = !want.every((t) => a.dataset.find!.includes(t))
+  })
   function showStart() {
     mode = 'start'
     overlay.hidden = false
@@ -1004,7 +1016,7 @@ export function renderPlay(app: HTMLElement, role: Role = 'driver', line: LineId
     text(prompt, passenger ? '' : promptText(speed))
     prompt.hidden = !prompt.textContent
 
-    drawSpeedo(sctx, speed, lim, g.overspeed, LINE.water ? (g.oos ? OOS_MAX + 5 : LINE_MAX + 6) : g.oos ? 160 : 90)
+    drawSpeedo(sctx, speed, lim, g.overspeed, LINE.water ? (g.oos ? OOS_MAX + 5 : LINE_MAX + 6) : g.oos ? OOS_MAX + 10 : LINE.vande ? LINE_MAX + 20 : 90)
   }
 
   function promptText(speed: number): string {
