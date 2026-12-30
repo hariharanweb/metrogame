@@ -1,11 +1,10 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { CAR_LEN, CITY, DOOR_OFFSETS } from './data'
+import { CAR_LEN, DOOR_OFFSETS } from './data'
 import { mergeStatic, meshesUnder } from './merge'
-import type { MetroCar } from './metro'
 import { buildFigure, dress, HIP_Y, NOMINAL_HEIGHT, poseSit, randomLook } from './people'
 
-// The Water Metros, Kochi's and Mumbai's: their electric catamarans, the water they run on and the shores either side.
+// The Water Metros, Kochi's and Mumbai's: the water, the shores either side, and the cabin seen from inside. (./boat builds the boats.)
 // A boat stands in for a one-coach train: its stem at z = 0, its stern at z = CAR_LEN, the jetty on its left.
 
 /** The water's surface; decks and pontoons are level with a train's floor and platform, at 1.1 */
@@ -20,7 +19,7 @@ const FLOOR = 1.12
 
 type Rnd = () => number
 
-function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
+export function canvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
   const cv = document.createElement('canvas')
   cv.width = w
   cv.height = h
@@ -40,7 +39,7 @@ const join = (list: THREE.BufferGeometry[]) => mergeGeometries(list.map((g) => (
 /** Small waves in a tile that repeats without a seam */
 function rippleTex() {
   const N = 256
-  const waves = [[2, 1, 1], [-1, 3, 0.8], [4, -3, 0.45], [5, 4, 0.35], [-7, 5, 0.22], [9, 2, 0.18], [3, 11, 0.14], [-13, 6, 0.1]]
+  const waves = [[2, 1, 1], [-1, 3, 0.8], [4, -3, 0.45], [5, 4, 0.35], [-7, 5, 0.22], [9, 2, 0.18], [3, 11, 0.16], [-13, 6, 0.13], [17, 9, 0.1], [-11, 19, 0.09], [23, -14, 0.07], [6, 27, 0.06], [-31, 12, 0.05]]
   const t = canvasTex(N, N, (c) => {
     const img = c.createImageData(N, N)
     for (let y = 0; y < N; y++)
@@ -75,6 +74,13 @@ export class Water {
     const L = length + 3000
     this.ripples.repeat.set(2400 / 10, L / 10)
     const mat = new THREE.MeshStandardMaterial({ color: '#47675c', roughness: 0.2, metalness: 0, normalMap: this.ripples, normalScale: new THREE.Vector2(0.3, 0.3) })
+    // a ripple tilted away from you mirrors more ripples, and so in the end the sky: never the ground below the horizon
+    mat.onBeforeCompile = (s) => {
+      const chunk = THREE.ShaderChunk.envmap_physical_pars_fragment
+      const turn = 'reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );'
+      if (!chunk.includes(turn)) throw new Error('water: envmap_physical_pars_fragment has changed')
+      s.fragmentShader = s.fragmentShader.replace('#include <envmap_physical_pars_fragment>', chunk.replace(turn, `${turn}\nreflectVec = normalize( vec3( reflectVec.x, abs( reflectVec.y ) + 0.12, reflectVec.z ) );`))
+    }
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2400, L, 8, Math.round(L / 40)), mat)
     this.mesh.rotation.x = -Math.PI / 2
     this.mesh.position.set(0, WATER_Y, midZ)
@@ -279,181 +285,7 @@ export function gatewayOfIndia() {
   return new THREE.Mesh(join(parts).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#c79f63', roughness: 0.95 }))
 }
 
-// ---------------------------------------------------------------- the boats
-
-/** Outline seen from the side, (z, y), drawn out across the beam */
-function across(pts: [number, number][], from: number, to: number) {
-  const s = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y)))
-  return new THREE.ExtrudeGeometry(s, { depth: to - from, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(to, 0, 0)
-}
-
-/** One of the two hulls: seen from above it narrows to a stem ahead of the deck */
-function hullGeo(x: number, w: number, y0: number, y1: number, stern = 21.8) {
-  const s = new THREE.Shape()
-  s.moveTo(-w, -stern)
-  s.lineTo(-w, -3)
-  s.quadraticCurveTo(-w, 1, 0, 2.7)
-  s.quadraticCurveTo(w, 1, w, -3)
-  s.lineTo(w, -stern)
-  s.closePath()
-  return new THREE.ExtrudeGeometry(s, { depth: y1 - y0, bevelEnabled: false, curveSegments: 8 }).rotateX(-Math.PI / 2).translate(x, y0, 0)
-}
-
-/** Builds the 100-seat catamarans; a stand-in for MetroFactory */
-export class BoatFactory {
-  readonly cars: MetroCar[] = []
-  private geo: Record<string, THREE.BufferGeometry> | null = null
-  private mats: Record<string, THREE.MeshStandardMaterial>
-  private foam: THREE.Texture
-
-  constructor(env: THREE.Texture) {
-    const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ envMap: env, ...o })
-    this.mats = {
-      white: std({ color: '#f1f4f5', roughness: 0.35 }),
-      glass: std({ color: '#0b1418', roughness: 0.06, metalness: 0.4 }),
-      deck: std({ color: '#7f898c', roughness: 0.9 }),
-      dark: std({ color: '#23272b', roughness: 0.7 }),
-      steel: std({ color: '#c9ced2', roughness: 0.3, metalness: 0.8 }),
-      ring: std({ color: '#f0641e', roughness: 0.7 }),
-    }
-    for (const k of ['white', 'glass']) this.mats[k].shadowSide = THREE.DoubleSide
-    this.foam = canvasTex(128, 256, (c) => {
-      for (let i = 0; i < 1500; i++) {
-        const y = Math.random()
-        const spread = 0.18 + 0.3 * y
-        const edge = Math.random() < 0.65 ? (Math.random() < 0.5 ? -1 : 1) * spread * (0.8 + Math.random() * 0.4) : (Math.random() - 0.5) * 2 * spread
-        c.fillStyle = `rgba(255,255,255,${0.5 * (1 - y) * Math.random()})`
-        c.beginPath()
-        c.ellipse(64 + edge * 128, y * 256, 1 + Math.random() * 5, 2 + Math.random() * 7, 0, 0, 7)
-        c.fill()
-      }
-    })
-  }
-
-  setDaylight(_: number) {}
-
-  private shapes() {
-    const X = BOAT_X
-    const H = 3
-    const upper: [number, number][] = [[0.35, 1.05], [0.35, 1.95], [1.75, 3.95], [20.6, 3.95], [21.4, 1.05]]
-    const wins: THREE.BufferGeometry[] = []
-    const doorZ = DOOR_OFFSETS.map((d) => CAR_LEN - d)
-    for (const side of [-1, 1])
-      for (let z = 2.6; z < 19; z += 1.45) if (side > 0 || !doorZ.some((d) => Math.abs(d - z - 0.65) < 1.5)) wins.push(box(0.04, 1.25, 1.3, X + side * (H + 0.02), 2.6, z + 0.65))
-    // the wheelhouse windscreen lies on the slope of the front
-    const tilt = Math.atan2(1.4, 2)
-    for (const x of [-1.95, 0, 1.95]) wins.push(new THREE.BoxGeometry(1.8, 2, 0.05).rotateX(tilt).translate(X + x, 2.98, 1.05))
-    const rails: THREE.BufferGeometry[] = []
-    const rail = (ax: number, az: number, bx: number, bz: number) => {
-      const L = Math.hypot(bx - ax, bz - az)
-      for (const y of [1.5, 1.95]) rails.push(new THREE.CylinderGeometry(0.025, 0.025, L, 5).rotateX(Math.PI / 2).rotateY(Math.atan2(bx - ax, bz - az)).translate((ax + bx) / 2, y, (az + bz) / 2))
-      for (let k = 0; k <= 3; k++) rails.push(new THREE.CylinderGeometry(0.025, 0.025, 0.9, 5).translate(ax + ((bx - ax) * k) / 3, 1.5, az + ((bz - az) * k) / 3))
-    }
-    rail(X - 3, 0.2, X - 2.4, -1.6)
-    rail(X - 2.4, -1.6, X + 2.4, -1.6)
-    rail(X + 2.4, -1.6, X + 3, 0.2)
-    rails.push(new THREE.CylinderGeometry(0.05, 0.07, 1.8, 6).translate(X, 5, 4), box(1.5, 0.1, 0.18, X, 5.6, 4))
-    this.geo = {
-      hull: join([hullGeo(X - 2.35, 0.85, WATER_Y - 0.5, 1.05), hullGeo(X + 2.35, 0.85, WATER_Y - 0.5, 1.05)]),
-      band: join([hullGeo(X - 2.35, 0.88, 0.25, 0.8, 21.83), hullGeo(X + 2.35, 0.88, 0.25, 0.8, 21.83)]),
-      deck: join([box(6.2, 0.3, 21.6, X, 0.92, 11), box(4.8, 0.2, 2, X, 0.97, -0.8)]),
-      body: join([across(upper, X - H, X + H), box(5.4, 0.12, 17.6, X, 4.02, 11.4), box(2.2, 0.35, 2.6, X - 1.2, 4.2, 9), box(2.2, 0.35, 2.6, X - 1.2, 4.2, 15)]),
-      // a wave of the livery along each side, rising towards the stern
-      wave: join([-1, 1].map((side) => across([[0.6, 1.1], [0.6, 1.35], [6, 1.5], [12, 1.85], [21.05, 1.9], [21.3, 1.1]], X + side * (H + 0.01) - 0.012, X + side * (H + 0.01) + 0.012)).concat(across([[17.8, 1.9], [19.6, 3.93], [20.55, 3.93], [21.05, 1.9]], X - H - 0.02, X + H + 0.02))),
-      glass: join(wins),
-      recess: join(doorZ.map((z) => box(0.03, 2.3, 1.44, X - H - 0.012, 2.27, z))),
-      leaf: join(doorZ.map((z) => box(0.7, 2.24, 0.04, CAR_LEN - z, 2.26, X - H - 0.05))),
-      pane: join(doorZ.map((z) => box(0.44, 1.2, 0.045, CAR_LEN - z, 2.62, X - H - 0.053))),
-      steel: join(rails),
-      rings: join([-1, 1].flatMap((side) => [11.4, 18.9].map((z) => new THREE.TorusGeometry(0.3, 0.075, 6, 16).rotateY(Math.PI / 2).translate(X + side * (H + 0.08), 1.62, z)))),
-      lamps: join([-2.4, 2.4].map((x) => box(0.5, 0.16, 0.06, X + x, 1.6, 0.33))),
-      tails: join([-2.4, 2.4].map((x) => box(0.4, 0.16, 0.06, X + x, 1.6, 21.3))),
-    }
-  }
-
-  build(color: string, dest: string, num: string, frontLamp: THREE.Material, rearLamp: THREE.Material) {
-    if (!this.geo) this.shapes()
-    const G = this.geo!
-    const M = this.mats
-    const livery = (M[color] ??= M.white.clone())
-    livery.color.set(color)
-    const group = new THREE.Group()
-    const car = new THREE.Group() // axes as a train's car: x along it from the stern, z across
-    car.rotation.y = Math.PI / 2
-    car.position.z = CAR_LEN
-    const hold = new THREE.Group() // back to the boat's own: x across, z from the stem
-    hold.rotation.y = -Math.PI / 2
-    hold.position.x = CAR_LEN
-    car.add(hold)
-    const put = (g: THREE.BufferGeometry, mat: THREE.Material, cast = false, into: THREE.Object3D = hold) => {
-      const o = new THREE.Mesh(g, mat)
-      o.castShadow = cast
-      o.receiveShadow = true
-      into.add(o)
-      return o
-    }
-    put(G.hull, M.white, true)
-    put(G.band, livery)
-    put(G.deck, M.deck, true)
-    const fine: THREE.Object3D[] = [put(G.steel, M.steel), put(G.rings, M.ring)]
-    const hide: THREE.Object3D[] = [put(G.body, M.white, true), put(G.wave, livery), put(G.glass, M.glass), put(G.recess, M.dark), put(G.lamps, frontLamp), put(G.tails, rearLamp), fine[1]]
-    const leaves = [-0.35, 0.35].map((x) => {
-      const slide = new THREE.Group()
-      put(G.leaf, M.white, false, slide).position.x = x
-      put(G.pane, M.glass, false, slide).position.x = x
-      car.add(slide)
-      hide.push(slide)
-      return slide
-    }) as [THREE.Group, THREE.Group]
-
-    // name along each side, over the windows
-    const name = canvasTex(1024, 64, (c) => {
-      c.fillStyle = color
-      c.font = '700 44px system-ui, sans-serif'
-      c.textBaseline = 'middle'
-      c.fillText(CITY.brand.toUpperCase(), 10, 34)
-      c.textAlign = 'right'
-      c.fillText(num, 1014, 34)
-    })
-    const nameMat = new THREE.MeshStandardMaterial({ map: name, transparent: true, roughness: 0.5 })
-    for (const side of [-1, 1]) {
-      const p = put(new THREE.PlaneGeometry(9, 0.56), nameMat)
-      p.rotation.y = (side * Math.PI) / 2
-      p.position.set(BOAT_X + side * 3.03, 3.6, 10)
-      hide.push(p)
-    }
-    // where it's going, on a board over the wheelhouse
-    const board = document.createElement('canvas')
-    board.width = 512
-    board.height = 64
-    const led = new THREE.CanvasTexture(board)
-    led.colorSpace = THREE.SRGBColorSpace
-    const setDest = (t: string) => {
-      const c = board.getContext('2d')!
-      c.fillStyle = '#0a0b0c'
-      c.fillRect(0, 0, 512, 64)
-      c.fillStyle = '#ffb52e'
-      c.font = '700 38px system-ui, sans-serif'
-      c.textAlign = 'center'
-      c.textBaseline = 'middle'
-      c.fillText(t, 256, 34, 496)
-      led.needsUpdate = true
-    }
-    setDest(dest)
-    const sign = put(new THREE.PlaneGeometry(3.2, 0.4), new THREE.MeshBasicMaterial({ map: led }))
-    sign.rotation.y = Math.PI
-    sign.position.set(BOAT_X, 4.25, 2.08)
-    hide.push(sign, put(box(3.4, 0.5, 0.2, BOAT_X, 4.25, 2.2), M.dark))
-
-    // the wake, on the water behind
-    const wake = new THREE.Mesh(new THREE.PlaneGeometry(20, 55, 1, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.foam, transparent: true, opacity: 0, depthWrite: false }))
-    wake.position.set(BOAT_X, WATER_Y + 0.05, 20 + 27.5)
-    group.add(car, wake)
-    const model: MetroCar = { car, hide, fine, leaves }
-    this.cars.push(model)
-    return { group, cars: [model], setDest, wake: wake.material }
-  }
-}
+// ---------------------------------------------------------------- on board
 
 /** The cabin as a passenger sees it: rows of seats either side of an aisle, and big windows */
 export function buildCabin(screen: THREE.Material, rnd: Rnd) {

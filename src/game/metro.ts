@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { CITY, CAR_LEN, DOOR_OFFSETS } from './data'
 import { lerp, Mesher, smooth, type Pt, type V3 } from './mesher'
+import { weather } from './weather'
 
 /**
  * Bengaluru's and Chennai's trains, modelled (rather than painted on a box) after photographs.
@@ -10,6 +10,11 @@ import { lerp, Mesher, smooth, type Pt, type V3 } from './mesher'
  * black mask and windscreen. Chennai's has separate round-cornered windows, a blue band along the edge
  * of the roof, and a glossy blue nose with a black crown and black lamp pods in its lower corners.
  *
+ * That is Bengaluru's older train, still on the Purple and Green Lines. The Yellow Line's (Titagarh) is silver
+ * with a black crown running down into a deep U edged in yellow, and slanting lamps out in the corners. The
+ * Pink and Blue Lines' driverless ones (BEML) are white, with a black oval face, black window bands, and the
+ * line's colour round the face and along the roof's edge.
+ *
  * The suburban locals (Chennai's cream and green, Mumbai's white and violet with a yellow face) are
  * painted steel with barred windows, doors that slide inside the wall, and buffers and a cattle guard
  * at the flat cab end. The monorails have a long raked nose, a black band of windows and skirts that
@@ -17,7 +22,8 @@ import { lerp, Mesher, smooth, type Pt, type V3 } from './mesher'
  *
  * Delhi's trains share Namma Metro's steel body, with a deeper band in the line's colour, no emblem, and
  * the air conditioners moved in to make room for the pantographs. Kochi's are Alstom sets like Chennai's,
- * in teal and without its emblem.
+ * in teal and without its emblem. Mumbai Metro's have the same steel body as Delhi's, with the line's colour
+ * along the edge of the roof too; its Aqua Line runs Alstom sets like Kochi's.
  *
  * Car axes: x along the car (0 … CAR_LEN, the front cab's tip at CAR_LEN), y up from the rail, z across.
  * The platform side is z < 0. Every surface faces outwards only, so from a seat inside the body vanishes.
@@ -28,7 +34,7 @@ export const TOP = 3.9
 export const WIDTH = 2.8
 
 export type Nose = 'front' | 'rear' | 'none'
-export type Style = 'bmrcl' | 'dmrc' | 'cmrl' | 'kmrl' | 'emu-chennai' | 'emu-mumbai' | 'mono' | 'medha'
+export type Style = 'bmrcl' | 'bmrcl-titagarh' | 'bmrcl-beml' | 'dmrc' | 'cmrl' | 'kmrl' | 'emu-chennai' | 'emu-mumbai' | 'mono' | 'medha' | 'mumbai'
 
 // ---------------------------------------------------------------- the body's cross-section
 
@@ -79,7 +85,7 @@ const SIDES = [-1, 1] as const
 
 // heights along the side
 /** The coloured band along the side (the monorail's has none: it is painted all over) */
-const STRIPE: Record<Style, [number, number]> = { bmrcl: [1.46, 1.65], dmrc: [1.38, 1.72], cmrl: [1.7, 1.85], kmrl: [1.7, 1.85], 'emu-chennai': [0.95, 1.95], 'emu-mumbai': [1.2, 1.92], mono: [1.5, 1.5], medha: [1.52, 1.68] }
+const STRIPE: Record<Style, [number, number]> = { bmrcl: [1.46, 1.65], 'bmrcl-titagarh': [1.46, 1.65], 'bmrcl-beml': [1.42, 1.57], dmrc: [1.38, 1.72], cmrl: [1.7, 1.85], kmrl: [1.7, 1.85], 'emu-chennai': [0.95, 1.95], 'emu-mumbai': [1.2, 1.92], mono: [1.5, 1.5], medha: [1.52, 1.68], mumbai: [1.5, 1.66] }
 const WIN_LO = 2.04
 const WIN_HI = 3.34
 const DOOR_LO = 1.08
@@ -87,6 +93,8 @@ const DOOR_HI = 3.36
 const DOOR_HALF = 0.72
 /** Where the cab end stops being a plain extrusion and starts to round in (metres from the tip) */
 const NOSE_LEN = 1.25
+/** Height at which the driverless trains' stripe passes from the side to the bumper */
+const SWEEP_Y = 1.1
 const MONO_NOSE = 2.4
 
 /** A patch of the body's side between two lengths and heights, lifted off (or sunk into) the skin */
@@ -256,8 +264,10 @@ interface Parts {
   seats: Mesher
   people: Mesher
   glow: Mesher
+  /** Small lamps, plates and labels, coloured by vertex */
+  decal: Mesher
 }
-const PART_NAMES = ['steel', 'livery', 'stripe', 'emblem', 'bumper', 'skirt', 'black', 'rubber', 'glass', 'dark', 'metal', 'chrome', 'roof', 'lamp', 'lens', 'led', 'plate', 'number', 'inside', 'seats', 'people', 'glow'] as const
+const PART_NAMES = ['steel', 'livery', 'stripe', 'emblem', 'bumper', 'skirt', 'black', 'rubber', 'glass', 'dark', 'metal', 'chrome', 'roof', 'lamp', 'lens', 'led', 'plate', 'number', 'inside', 'seats', 'people', 'glow', 'decal'] as const
 type PartName = keyof Parts
 type Geos = Partial<Record<PartName, THREE.BufferGeometry>>
 interface CarGeos {
@@ -269,7 +279,7 @@ interface CarGeos {
   leaves: [Geos, Geos]
 }
 const parts = () => Object.fromEntries(PART_NAMES.map((n) => [n, new Mesher()])) as unknown as Parts
-const finish = (p: Parts): Geos => Object.fromEntries(PART_NAMES.filter((n) => !p[n].empty).map((n) => [n, p[n].geometry()]))
+const finish = (p: Parts): Geos => Object.fromEntries(PART_NAMES.filter((n) => !p[n].empty).map((n) => [n, p[n].geometry(n === 'decal')]))
 
 /** Ways to lay things on the face of a cab end */
 function faceTools(front: boolean, faceDepth: (z: number, y: number) => number = metroDepth) {
@@ -379,7 +389,7 @@ function buildNose(p: Parts, inside: Parts, front: boolean) {
 
   // displays, laid on the mask
   patch(p.led, 0.98, 3.3, 3.53, 0.02)
-  patch(p.plate, 0.9, 1.86, 2.085, 0.004)
+  patch(p.plate, 0.9, 1.75, 1.975, 0.004)
 
   // three round lamps in a black pod at each lower corner of the ring
   for (const s of SIDES) {
@@ -406,7 +416,127 @@ function buildNose(p: Parts, inside: Parts, front: boolean) {
   buildCab(inside, front)
 }
 
-function buildBumper(p: Parts, front: boolean, skin: Mesher) {
+/** The first angle (degrees, up from +z) at which an outline has run out to the edge of the face */
+function reachesEdge(o: Outline) {
+  for (let k = 0; k < FACE_N / 4; k++) if (o[k] >= FACE_OUT[k] - 1e-6) return (k / FACE_N) * 360
+  return 90
+}
+const toEdge = (half: [number, number][]) => symmetric(half).map((r, k) => Math.min(r, FACE_OUT[k])) as Outline
+/** A four-sided patch of the face from its corners [z, y], bottom inner, bottom outer, top outer, top inner */
+type Quad = [[number, number], [number, number], [number, number], [number, number]]
+const quadAt = (q: Quad, u: number, v: number): [number, number] => [0, 1].map((k) => lerp(lerp(q[0][k], q[1][k], u), lerp(q[3][k], q[2][k], u), v)) as [number, number]
+const shrink = (q: Quad, k: number): Quad => {
+  const c = quadAt(q, 0.5, 0.5)
+  return q.map(([z, y]) => [c[0] + (z - c[0]) * k, c[1] + (y - c[1]) * k]) as Quad
+}
+
+// ---- the Yellow Line's: the black comes down from the crown to a U, in a band of yellow ----
+const TITA_U: [number, number][] = [[0, 1.5], [0.3, 1.512], [0.58, 1.6], [0.78, 1.8], [0.92, 2.1], [1.02, 2.5], [1.1, 2.95], [1.17, 3.35], [1.3, 3.9], [1.3, 4.4], [0, 4.4]]
+const TITA_MASK = toEdge(TITA_U)
+const TITA_BAND = toEdge(TITA_U.map(([z, y]) => [z ? z + 0.075 : 0, y < 2 ? y - 0.085 * (1 - Math.max(0, y - 1.5) * 1.6) : y]))
+const TITA_SCREEN = symmetric([[0, 2.28], [0.5, 2.285], [0.72, 2.31], [0.79, 2.42], [0.85, 2.8], [0.89, 3.1], [0.87, 3.19], [0.76, 3.215], [0.4, 3.22], [0, 3.22]], 0.35)
+
+function buildTitagarhNose(p: Parts, inside: Parts, front: boolean) {
+  const { dir, X, onFace, patch, lamp, blob, hoop, edge, wrap, lip, ring, ahead } = noseShell(front, metroDepth, NOSE_LEN, RIM_OUT)
+  const [BLACK, BAND] = [reachesEdge(TITA_MASK), reachesEdge(TITA_BAND)]
+  // where the band runs off the face it thins away round the edge, and the black widens back over the crown
+  const up = (a: number) => (a > 90 ? 180 - a : a < -90 ? -180 - a : a) // the same either side
+  const over = (from: number) => (a: number) => 1 - smooth((up(a) - from) / 13)
+  const rimEnd = (a: number) => Math.min(NOSE_LEN, edge(a) + 0.2 * smooth((up(a) - BLACK - 9) / 14))
+  wrap(p.steel, -180, 180, () => NOSE_LEN, rimEnd)
+  wrap(p.black, BLACK, 180 - BLACK, rimEnd, edge)
+  const [yellow, black, face] = [over(BAND), over(BLACK), () => 1]
+  lip(p.steel, -180, 180, () => 0, yellow)
+  lip(p.livery, BAND, 180 - BAND, yellow, black)
+  lip(p.black, BLACK, 180 - BLACK, black, face)
+  ring(p.steel, 0, 360, FACE_OUT, TITA_BAND, 4)
+  ring(p.livery, 0, 360, TITA_BAND, TITA_MASK, 2, 0.002, 0.002)
+  const pane = TITA_SCREEN.map((q) => q - 0.024) as Outline
+  ring(p.black, 0, 360, TITA_MASK, TITA_SCREEN, 7)
+  ring(p.rubber, 0, 360, TITA_SCREEN, pane, 1, 0.004, -0.006)
+  ring(p.glass, 0, 360, pane, POINT, 8, -0.006, -0.006)
+  // the destination window in the crown, in its own frame
+  const win = (d: number): [number, number][] => new THREE.CatmullRomCurve3([[-0.72 + d, 3.36 + d], [0, 3.35 + d], [0.72 - d, 3.36 + d], [0.64 - d, 3.6 - d], [0, 3.625 - d], [-0.64 + d, 3.6 - d]].map(([z, y]) => new THREE.Vector3(z, y, 0)), true, 'catmullrom', 0.12).getPoints(60).slice(0, -1).map((v) => [v.x, v.y])
+  hoop(p.roof, win(0), win(0.014), 0.004, 0.01)
+  patch(p.led, 0.92, 3.4, 3.575, 0.008)
+  patch(p.plate, 0.6, 1.72, 1.87, 0.004)
+  p.decal.tint('#dfe3e6').box(0.05, 0.035, 0.1, ...onFace(0, 3.17, 0.03).p) // the camera over the glass
+  // twin wipers, parked upright in the middle
+  for (const o of [0, 0.07]) p.rubber.tube([onFace((0.02 + o) * dir, 2.2, 0.02).p, onFace((-0.12 + o) * dir, 2.5, 0.045).p, onFace((-0.36 + o) * dir, 2.78, 0.03).p], 0.01, 6)
+  p.rubber.tube([onFace(-0.4 * dir, 2.6, 0.022).p, onFace(-0.36 * dir, 3.08, 0.022).p], 0.012, 6)
+  // a slanting lamp in each corner: black frame, bright bowl, one round lamp and a row of small ones
+  for (const s of SIDES) {
+    const pod: Quad = [[s * 0.83, 1.4], [s * 1.2, 1.5], [s * 1.215, 1.86], [s * 1.0, 1.74]]
+    const fill = (m: Mesher, q: Quad, lift: number) => m.grid(8, 5, (i, j) => onFace(...quadAt(q, i / 8, j / 5), lift), ahead)
+    fill(p.black, pod, 0.006)
+    fill(p.lens, shrink(pod, 0.76), 0.012)
+    lamp(p, p.lamp, s * 1.075, 1.6, 0.07, 0.008)
+    blob(p.lamp, oblong(Math.min(s * 1.06, s * 1.15), 1.715, Math.max(s * 1.06, s * 1.15), 1.745, 0.012), 0.018, 1)
+    // the camera that looks back along the side
+    p.roof.add(new THREE.CapsuleGeometry(0.05, 0.12, 4, 10).rotateX(Math.PI / 2), X(1.12), 3.28, s * 1.44)
+  }
+  buildBumper(p, front, p.steel, { grilles: true })
+  buildCab(inside, front)
+}
+
+// ---- the driverless trains': a black oval to the edges of a leaning face, on a silver chin ----
+const beml = (z: number, y: number) => {
+  const t = Math.max(0, (y - 1.3) / 2.6)
+  const q = Math.abs(z) / 1.4
+  return 0.06 * t + 0.56 * t * t + 0.25 * q * q + 0.1 * q ** 4
+}
+const BEML_U: [number, number][] = [[0, 1.6], [0.4, 1.625], [0.74, 1.76], [0.99, 2.03], [1.13, 2.36], [1.24, 2.75], [1.45, 3.2], [1.5, 4.4], [0, 4.4]]
+const BEML_MASK = toEdge(BEML_U)
+const BEML_CHIN = toEdge([[0, 1.42], [0.45, 1.45], [0.84, 1.62], [1.09, 1.95], [1.18, 2.34], [1.25, 2.75], [1.45, 3.2], [1.5, 4.4], [0, 4.4]])
+const BEML_SCREEN = symmetric([[0, 2.13], [0.6, 2.135], [0.84, 2.18], [0.93, 2.36], [1.0, 2.8], [1.04, 3.08], [0.99, 3.23], [0.8, 3.28], [0.4, 3.3], [0, 3.3]], 0.4)
+
+function buildBemlNose(p: Parts, inside: Parts, front: boolean) {
+  const { onFace, patch, lamp, edge, wrap, lip, ring, ahead } = noseShell(front, beml, NOSE_LEN, RIM_OUT)
+  // round from +z: the window band lies between LO and HI, and the coloured roof edge from HI to CANT_A
+  const [LO, HI, CANT_A] = [-18, 31, 40]
+  const BLACK = Math.min(HI, reachesEdge(BEML_MASK))
+  const full = () => NOSE_LEN + 0.045 // lapping over the side, so no light shows through the joint
+  // the black widens smoothly from where it reaches the edge of the face to a hood over the top
+  const up = (a: number) => (a > 90 ? 180 - a : a)
+  const hoodEnd = (a: number) => Math.min(NOSE_LEN - 0.02, edge(a) + 0.09 * smooth((up(a) - BLACK - 10) / 16))
+  const hood = (a: number) => 1 - smooth((up(a) - BLACK) / 16)
+  const bandEnd = (a: number) => Math.min(NOSE_LEN - 0.01, edge(a) + 0.09 + 0.2 * smooth((up(a) - LO) / 14))
+  for (const [a0, a1, b0, b1] of [[LO, HI, HI, CANT_A], [180 - HI, 180 - LO, 180 - CANT_A, 180 - HI]]) {
+    wrap(p.black, a0, a1, full, bandEnd) // the side windows' band, running on towards the face
+    wrap(p.livery, a0, a1, bandEnd, hoodEnd)
+    wrap(p.livery, b0, b1, () => NOSE_LEN, hoodEnd)
+  }
+  wrap(p.steel, CANT_A, 180 - CANT_A, full, hoodEnd)
+  wrap(p.black, BLACK, 180 - BLACK, hoodEnd, edge)
+  lip(p.livery, LO, CANT_A, () => 0, hood)
+  lip(p.livery, 180 - CANT_A, 180 - LO, () => 0, hood)
+  lip(p.steel, CANT_A, 180 - CANT_A, () => 0, hood)
+  lip(p.black, BLACK, 180 - BLACK, hood, () => 1)
+  wrap(p.steel, 180 - LO, 360 + LO)
+  // the face
+  ring(p.steel, 0, 360, FACE_OUT, BEML_CHIN, 4)
+  ring(p.roof, 0, 360, BEML_CHIN, BEML_MASK, 3, 0, 0.004)
+  const pane = BEML_SCREEN.map((q) => q - 0.02) as Outline
+  ring(p.black, 0, 360, BEML_MASK, BEML_SCREEN, 7, 0.004, 0)
+  ring(p.rubber, 0, 360, BEML_SCREEN, pane, 1, 0.002, -0.005)
+  ring(p.glass, 0, 360, pane, POINT, 8, -0.005, -0.005)
+  patch(p.led, 1.15, 3.34, 3.54, 0.012)
+  patch(p.plate, 0.34, 1.68, 2.08, 0.008)
+  lamp(p, p.lamp, 0, 3.615, 0.045, 0.004)
+  // a sliver of light up each side of the chin, violet above and white below
+  for (const s of SIDES) {
+    const sliver: Quad = [[s * 0.98, 1.74], [s * 1.06, 1.7], [s * 1.205, 2.2], [s * 1.17, 2.24]]
+    const fill = (m: Mesher, v0: number, v1: number, u0: number, u1: number, lift: number) => m.grid(3, 8, (i, j) => onFace(...quadAt(sliver, lerp(u0, u1, i / 3), lerp(v0, v1, j / 8)), lift), ahead)
+    fill(p.black, 0, 1, 0, 1, 0.01)
+    fill(p.lamp, 0.05, 0.55, 0.15, 0.85, 0.016)
+    fill(p.decal.tint('#c4279a'), 0.58, 0.96, 0.15, 0.85, 0.016)
+  }
+  buildBumper(p, front, p.steel, { sweep: p.livery })
+  buildCab(inside, front)
+}
+
+/** `grilles`: louvres either side of the coupler. `sweep`: a stripe that comes down off the side and round to the coupler */
+function buildBumper(p: Parts, front: boolean, skin: Mesher, extra: { grilles?: boolean; sweep?: Mesher } = {}) {
   const { dir, X, ahead } = faceTools(front)
   // ---- the bumper: a deeper apron round the front, below a ledge, with the coupler in a recess ----
   /** Its outline in plan: [e, z, distance along it], from one side round the front to the other */
@@ -463,15 +593,34 @@ function buildBumper(p: Parts, front: boolean, skin: Mesher) {
   strip(0, N, MOUTH_BOT, sec.length - 1)
   // a dark groove along the bumper below the ledge
   p.rubber.grid(N, 1, (i, j) => bump(i, 0, 1.112 - j * 0.014, 0.0015), (q) => [dir * 0.6, 0, q[2] * 0.4])
+  const insetAt = (y: number) => {
+    for (let j = 1; j < sec.length; j++) if (y >= sec[j][1]) return lerp(sec[j][0], sec[j - 1][0], (y - sec[j][1]) / (sec[j - 1][1] - sec[j][1]))
+    return sec[sec.length - 1][0]
+  }
+  if (extra.grilles)
+    for (const s of SIDES) {
+      const plate = (m: Mesher, z0: number, z1: number, y0: number, y1: number, lift: number) =>
+        m.grid(4, 4, (i, j) => {
+          const [z, y] = [lerp(z0, z1, i / 4), lerp(y0, y1, j / 4)]
+          return { p: [X(0.2 * (z / 1.4) ** 2 - 0.05 + insetAt(y) - lift), y, s * z] }
+        }, ahead)
+      plate(p.rubber, 0.71, 0.97, 0.76, 1.02, 0.008)
+      for (let i = 0; i < 6; i++) plate(p.bumper, 0.73, 0.95, 0.78 + i * 0.038, 0.8 + i * 0.038, 0.022)
+    }
+  if (extra.sweep)
+    for (const back of [false, true]) {
+      const far = plan[first][2]
+      extra.sweep.grid(first, 4, (i, j) => {
+        const k = back ? N - i : i
+        const y = lerp(SWEEP_Y, 0.56, smooth(plan[i][2] / far)) + (j / 4 - 0.5) * 0.17
+        return bump(k, insetAt(y), y, 0.006)
+      }, (q) => [dir * 0.6, 0.02, q[2] * 0.4])
+    }
   // the recess: a black surround with rounded corners over the cut, and a dark box behind
   {
     const y0 = sec[MOUTH_BOT][1]
     const y1 = sec[MOUTH_TOP][1]
     const zw = Math.abs(plan[first][1])
-    const insetAt = (y: number) => {
-      for (let j = 1; j < sec.length; j++) if (y >= sec[j][1]) return lerp(sec[j][0], sec[j - 1][0], (y - sec[j][1]) / (sec[j - 1][1] - sec[j][1]))
-      return sec[sec.length - 1][0]
-    }
     const shape = roundRect(new THREE.Shape(), -zw - 0.04, y0 - 0.03, zw + 0.04, y1 + 0.03, 0.14)
     shape.holes.push(roundRect(new THREE.Path(), -zw + 0.03, y0 + 0.035, zw - 0.03, y1 - 0.035, 0.11))
     const g = new THREE.ShapeGeometry(shape, 6)
@@ -564,13 +713,18 @@ function noseShell(front: boolean, depth: (z: number, y: number) => number, len:
       return { p: j <= SIDE ? side(a, lerp(back(a), to ? to(a) : edge(a), j / SIDE)) : round(a, (j - SIDE) / ROUND) }
     }, outward)
   }
+  /** Part of the rounded edge alone, between two ways round it (0 at the side, 1 at the face) */
+  const lip = (m: Mesher, a0: number, a1: number, from: (a: number) => number, to: (a: number) => number) => {
+    const n = N(a0, a1) * 2
+    m.grid(n, 5, (i, j) => { const a = lerp(a0, a1, i / n); return { p: round(a, lerp(from(a), to(a), j / 5)) } }, outward)
+  }
   /** The face between two angles and two outlines */
   const ring = (m: Mesher, a0: number, a1: number, from: Outline, to: Outline, rows: number, l0 = 0, l1 = 0) =>
     m.grid(N(a0, a1), rows, (i, j) => {
       const a = lerp(a0, a1, i / N(a0, a1))
       return onFace(...at(a, lerp(reach(from, a), reach(to, a), j / rows)), lerp(l0, l1, j / rows))
     }, ahead)
-  return { ...tools, edge, wrap, ring }
+  return { ...tools, edge, wrap, lip, ring }
 }
 
 /**
@@ -785,6 +939,9 @@ function rng(seed: number) {
 function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
   const cmrl = style === 'cmrl' || style === 'kmrl' // the same Alstom body
   const mono = style === 'mono'
+  const blr = style.startsWith('bmrcl')
+  const driverless = style === 'bmrcl-beml'
+  const bandedRoof = cmrl || style === 'mumbai' || driverless // the cover over the doors is in the livery too
   const medha = style === 'medha' // Kolkata's: silver below a red band, blue above
   const mumbai = style === 'emu-mumbai'
   const emu = style === 'emu-chennai' || mumbai
@@ -814,7 +971,7 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
       const m = (a + b) / 2
       if (mono) panes.length = 0 // the nose reaches back to the door
       else if (emu) panes.push([m - 0.27, m + 0.27])
-      else if (cmrl) panes.push([m - 0.15, m + 0.15])
+      else if (cmrl || driverless) panes.push([m - 0.15, m + 0.15])
       else panes.push([a + 0.09, m - 0.05], [m + 0.05, b - 0.09])
     } else if (mono && a < L / 2 && b > L / 2) {
       panes.push([a + 0.1, L / 2 - 0.42], [L / 2 + 0.42, b - 0.1]) // either side of the joint
@@ -844,8 +1001,12 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
         const my = (ys[j] + ys[j + 1]) / 2
         if (door && my > DOOR_LO && my < DOOR_HI) continue
         if (glazed && my > WIN_LO && my < WIN_HI) continue
+        if (driverless && my > WIN_LO) { // the black band is unbroken, and the coloured one over it
+          sidePatch(my < DOOR_HI ? p.black : p.livery, s, xs[i], xs[i + 1], ys[j], ys[j + 1])
+          continue
+        }
         // (some stripes stop short of the cab)
-        const cab = (cmrl || mumbai) && ((nose === 'rear' && mx < 2.4) || (nose === 'front' && mx > L - 2.4))
+        const cab = (cmrl || mumbai || driverless) && ((nose === 'rear' && mx < 2.4) || (nose === 'front' && mx > L - 2.4))
         sidePatch(my < STRIPE_LO || my > STRIPE_HI || cab ? (medha && my > STRIPE_HI ? p.livery : p.steel) : cmrl || medha ? p.stripe : p.livery, s, xs[i], xs[i + 1], ys[j], ys[j + 1])
       }
     }
@@ -889,20 +1050,20 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
           () => [0, 0, s],
         )
         // the opening light along the top of a saloon window
-        if ((style === 'bmrcl' || style === 'dmrc' || medha) && u1 - u0 > 0.9) sidePatch(p.black, s, u0, u1, y1 - 0.37, y1 - 0.33, -0.022)
+        if ((blr || style === 'dmrc' || style === 'mumbai' || medha) && u1 - u0 > 0.9) sidePatch(p.black, s, u0, u1, y1 - 0.37, y1 - 0.33, -0.022)
       })
       onSide(framed ? p.steel : p.black, shape, s, framed ? 0 : -0.012)
     }
     // ---- doorways: black reveals ----
     for (const d of doors) reveal(p.rubber, s, d - DOOR_HALF, d + DOOR_HALF, DOOR_LO, DOOR_HI, 0.1)
     // ---- the cover over the door gear, standing proud along the side, and the bottom guide rail ----
-    const c0 = nose === 'rear' ? NOSE_LEN + 0.02 : 0.12
-    const c1 = nose === 'front' ? L - NOSE_LEN - 0.02 : L - 0.12
+    const c0 = nose === 'rear' ? NOSE_LEN + (driverless ? -0.02 : 0.02) : 0.12
+    const c1 = nose === 'front' ? L - NOSE_LEN - (driverless ? -0.02 : 0.02) : L - 0.12
     const cover: [number, number][] = cmrl || mono ? [[-0.01, 3.345], [0.066, 3.35], [0.08, 3.365], [0.078, 3.5], [0.085, 3.62], [0.075, 3.7], [0.03, 3.73], [-0.02, 3.735]] : [[-0.01, 3.345], [0.072, 3.35], [0.088, 3.365], [0.088, 3.5], [0.07, 3.545], [0.02, 3.57], [-0.03, 3.59]]
     const nx = 18
     // Bengaluru's stands straight up; Chennai's is the blue band, and follows the roof's edge in
     const coverAt = (y: number) => halfWidth(Math.min(CANT, y)) - (cmrl || mono ? 0.62 * Math.max(0, y - CANT) ** 1.25 : 0)
-    const coverSkin = cmrl ? p.livery : p.steel
+    const coverSkin = bandedRoof ? p.livery : p.steel
     if (!emu) coverSkin.grid(nx, cover.length - 1, (i, j) => {
       const x = lerp(c0, c1, i / nx)
       return { p: [x, cover[j][1], s * (coverAt(cover[j][1]) + cover[j][0])], uv: [x, cover[j][1]] }
@@ -913,7 +1074,16 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
     // ---- panel joints and rivet-fine seams ----
     for (const d of doors) for (const e of [-1, 1]) sidePatch(p.rubber, s, d + e * 1.56 - 0.004, d + e * 1.56 + 0.004, BOTTOM + 0.04, WIN_LO, 0.0012)
     // ---- the cab door's shut lines, handles and grab rails ----
-    if (nose !== 'none' && !mono) {
+    if (nose !== 'none' && driverless) {
+      // no cab door: the stripe slants down to the bumper
+      const X = (e: number) => (nose === 'front' ? L - e : e)
+      const far = nose === 'front' ? L - doors[doors.length - 1] - DOOR_HALF : doors[0] - DOOR_HALF
+      p.livery.grid(12, 3, (i, j) => {
+        const y = lerp((STRIPE_LO + STRIPE_HI) / 2, SWEEP_Y, smooth(i / 12) * 0.5 + (i / 12) * 0.5) + (j / 3 - 0.5) * lerp(STRIPE_HI - STRIPE_LO, 0.17, i / 12)
+        return { p: [X(lerp(far, NOSE_LEN + 0.11, i / 12)), y, s * (halfWidth(y) + 0.004)], n: sideNormal(y, s) }
+      }, () => [0, 0, s])
+    }
+    if (nose !== 'none' && !mono && !driverless) {
       const X = (e: number) => (nose === 'front' ? L - e : e)
       const lo = Math.min(X(1.42), X(2.18))
       const hi = Math.max(X(1.42), X(2.18))
@@ -924,6 +1094,36 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
         p.chrome.tube([[X(e), 1.3, s * halfWidth(1.3)], [X(e), 1.34, z], [X(e), 1.9, z], [X(e), 2.5, z], [X(e), 2.54, s * halfWidth(2.54)]], 0.014)
       }
       p.chrome.box(0.12, 0.025, 0.03, X(2.05), 1.92, s * (halfWidth(1.92) + 0.02))
+    }
+    // ---- small fittings: a lamp over each door, its release and labels, and the jacking points ----
+    const mark = (color: string, x: number, y: number, w: number, h: number, lift = 0.004) => sidePatch(p.decal.tint(color), s, x - w / 2, x + w / 2, y - h / 2, y + h / 2, lift)
+    for (const d of doors) {
+      if (!emu) {
+        const z = s * (halfWidth(3.45) + 0.09)
+        p.decal.tint('#d9791c').box(0.17, 0.05, 0.03, d, 3.45, z)
+        p.dark.box(0.21, 0.085, 0.02, d, 3.45, z - s * 0.004)
+      }
+      mark('#e3b322', d + 0.95, 1.18, 0.2, 0.035)
+      mark('#b9281f', d - 0.93, 1.86, 0.075, 0.11)
+      mark('#f0f0ec', d - 0.93, 1.79, 0.075, 0.03)
+    }
+    if (doors.length > 2) mark('#2459a8', doors[1] - 1.0, 1.86, 0.13, 0.13) // the wheelchair space
+    for (const x of [2.6, L - 2.6]) {
+      mark('#d8b43a', x, 1.03, 0.09, 0.09)
+      if (!mono) mark('#e8e8e2', x + 0.32, 1.05, 0.3, 0.11)
+    }
+    if (!mono) for (const x of [6.9, L - 6.9]) sidePatch(p.rubber, s, x - 0.4, x + 0.4, 1.0, 1.006, 0.0015), sidePatch(p.rubber, s, x - 0.4, x + 0.4, 1.3, 1.306, 0.0015), sidePatch(p.rubber, s, x - 0.403, x - 0.397, 1.0, 1.306, 0.0015), sidePatch(p.rubber, s, x + 0.397, x + 0.403, 1.0, 1.306, 0.0015) // equipment hatches
+    // where it's going, on a display behind the top of a window amidships
+    if (!emu) {
+      const band = bands.find((q) => q.a > 4 && q.panes.length && q.panes[0][1] - q.panes[0][0] > 0.9)
+      if (band) {
+        const u = (band.panes[0][0] + band.panes[0][1]) / 2
+        p.led.grid(2, 1, (i, j) => {
+          const x = u + s * (i / 2 - 0.5) * 0.8
+          const y = 3.03 + j * 0.19
+          return { p: [x, y, s * (halfWidth(y) - 0.024)], uv: [i / 2, j], n: sideNormal(y, s) }
+        }, () => [0, 0, s])
+      }
     }
     // ---- the train's number, twice along each side ----
     if (cmrl) {
@@ -938,7 +1138,7 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
         const y = 1.545 + (j / 3) * 0.46
         return { p: [x, y, s * (halfWidth(y) + 0.003)], uv: [i / 2, j / 3], n: sideNormal(y, s) }
       }, () => [0, 0, s])
-    } else for (const u of [5.9, 16.1]) {
+    } else for (const u of driverless ? [6.9, 15.1] : [5.9, 16.1]) {
       const [w, h] = [0.72, 0.18]
       p.number.grid(2, 1, (i, j) => {
         const x = u + s * (i / 2 - 0.5) * w
@@ -946,6 +1146,13 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
         return { p: [x, y, s * (halfWidth(y) + 0.002)], uv: [i / 2, j], n: sideNormal(y, s) }
       }, () => [0, 0, s])
     }
+    // the driverless trains have the metro's emblem beside the doors
+    if (driverless) for (const u of [5.9, 11.1, 16.1])
+      p.emblem.grid(2, 4, (i, j) => {
+        const x = u + s * (i / 2 - 0.5) * 0.34
+        const y = 1.6 + j * 0.095
+        return { p: [x, y, s * (halfWidth(y) + 0.003)], uv: [i / 2, j / 4], n: sideNormal(y, s) }
+      }, () => [0, 0, s])
   }
 
   if (mono) {
@@ -1017,7 +1224,7 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
     }, outward)
   }
   // (Chennai's and Delhi's stand closer together, clear of the pantographs)
-  const [acs, half] = cmrl || medha || style === 'dmrc' ? [[8.75, L - 8.75], 2.12] : [[6.1, L - 6.1], 2.5]
+  const [acs, half] = cmrl || medha || style === 'dmrc' || style === 'mumbai' ? [[8.75, L - 8.75], 2.12] : [[6.1, L - 6.1], 2.5]
   if (mono) for (const c of [5.6, L - 5.6]) cowl(c - 2.1, c + 2.1, 0.8, 0.13, p.roof)
   if (emu) // ventilators all along, but for where the pantographs stand
     for (let c = 2.3; c < L - 2; c += 1.45) if (Math.abs(c - 4.84) > 1.5 && Math.abs(c - (L - 4.84)) > 1.5) cowl(c - 0.36, c + 0.36, 0.3, 0.12, p.roof)
@@ -1030,13 +1237,27 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
     }
     for (const s of SIDES) for (let i = 0; i < 11; i++) p.rubber.box(half * 0.128, 0.075, 0.02, c + (i - 5) * half * 0.16, TOP + 0.075, s * 1.0)
   }
-  if (style === 'bmrcl') cowl(8.4, L - 8.4, 0.62, 0.13, p.roof)
+  if (blr) cowl(8.4, L - 8.4, 0.62, 0.13, p.roof)
   if (cmrl) // the fine ribs along the steel roof
     for (let i = -6; i <= 6; i++) {
       const z = i * 0.15
       p.steel.box(x1 - x0 - 0.7, 0.02, 0.03, (x0 + x1) / 2, roofAt(Math.abs(z)) + 0.004, z)
     }
   if (!cmrl && !mono) for (const s of SIDES) p.roof.box(x1 - x0 - 0.8, 0.025, 0.05, (x0 + x1) / 2, 3.79, s * 1.03) // gutters
+
+  // ---- on the roof: radio aerials and a horn behind the cab, and cable ducts along the edges ----
+  if (nose !== 'none') {
+    const X = (e: number) => (nose === 'front' ? L - e : e)
+    const at = mono ? 3.1 : 2.1
+    for (const [e, z] of [[at, 0.42], [at + 0.7, -0.42]]) {
+      const y = roofAt(Math.abs(z))
+      p.dark.box(0.26, 0.03, 0.12, X(e), y + 0.01, z)
+      const fin = new THREE.Shape([[-0.1, 0], [0.1, 0], [0.03, 0.2], [-0.05, 0.2]].map(([a, b]) => new THREE.Vector2(nose === 'front' ? -a : a, b)))
+      p.dark.add(new THREE.ExtrudeGeometry(fin, { depth: 0.025, bevelEnabled: false }), X(e), y + 0.02, z - 0.012)
+    }
+    for (const z of [-0.1, 0.06]) p.metal.add(new THREE.CylinderGeometry(0.055, 0.02, 0.3, 12).rotateZ(nose === 'front' ? -Math.PI / 2 : Math.PI / 2), X(at + 0.15 + z), roofAt(0) + 0.07, z)
+  }
+  if (!cmrl && !mono && !emu) for (const s of SIDES) p.dark.tube([[x0 + 0.5, roofAt(0.86) + 0.03, s * 0.86], [L / 2, roofAt(0.86) + 0.03, s * 0.86], [x1 - 0.5, roofAt(0.86) + 0.03, s * 0.86]], 0.022, 5)
 
   // ---- the ends that face the next car, and the floor ----
   const endCap = (x: number, f: 1 | -1) => {
@@ -1078,7 +1299,7 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
         p.metal.add(new THREE.CylinderGeometry(0.46, 0.46, 0.03, 32).rotateX(Math.PI / 2), b + w, 0.46, s * 0.7)
         p.dark.add(new THREE.CylinderGeometry(0.34, 0.34, 0.012, 24).rotateX(Math.PI / 2), b + w, 0.43, s * 0.85)
       }
-      if (style !== 'bmrcl') continue // the others' power comes from overhead
+      if (!blr) continue // the others' power comes from overhead
       p.dark.box(0.5, 0.06, 0.16, b, 0.42, s * 1.18) // the arm of the third-rail shoe
       p.metal.box(0.26, 0.03, 0.1, b, 0.45, s * 1.31)
     }
@@ -1112,6 +1333,17 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
     const x = nose === 'front' ? i1 : i0
     inside.inside.grid(1, 1, (i, j) => ({ p: [x, lerp(FLOOR, CEIL, j), lerp(-HW, HW, i)] }), () => [nose === 'front' ? -1 : 1, 0, 0])
   }
+  /** Someone's chest, arms, neck, head and hair, in colours of their own; `y` is the middle of the chest */
+  const rider = (x: number, z: number, y: number, h: number) => {
+    const pick = (a: string[]) => a[Math.floor(rnd() * a.length)]
+    const tall = 0.94 + rnd() * 0.12
+    const c = inside.decal.tint(pick(['#c9d3da', '#8c3b3b', '#2f5b8a', '#d0a63f', '#4f7a58', '#6d5a86', '#e6e1d6', '#30353c', '#b35a7a', '#3b7f86']))
+    c.add(new THREE.CapsuleGeometry(0.15, h, 2, 7).scale(1.15, tall, 0.82), x, y, z)
+    for (const e of [-0.2, 0.2]) c.add(new THREE.CylinderGeometry(0.05, 0.045, 0.44, 5), x + e, y - 0.02, z)
+    const top = y + (h / 2 + 0.15) * tall
+    c.tint(pick(['#6d452e', '#8a5a3c', '#54341f', '#a06f4c'])).add(new THREE.CylinderGeometry(0.05, 0.055, 0.12, 5, 1, true), x, top + 0.02, z).add(new THREE.SphereGeometry(0.1, 8, 6).scale(0.92, 1.18, 1), x, top + 0.16, z)
+    c.tint(pick(['#15110f', '#15110f', '#1d1613', '#5d5a57'])).add(new THREE.SphereGeometry(0.108, 8, 4, 0, Math.PI * 2, 0, 1.7).scale(0.98, 1.15, 1.04), x, top + 0.18, z)
+  }
   for (const s of SIDES) {
     const wall = (xa: number, xb: number, ya: number, yb: number) => {
       const [a, b] = [Math.max(i0, xa), Math.min(i1, xb)]
@@ -1133,8 +1365,8 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
       inside.seats.box(bb - ba, 0.45, 0.05, (ba + bb) / 2, FLOOR + 0.72, s * 1.22)
       for (let x = ba + 0.3; x < bb - 0.2; x += 0.52) {
         if (rnd() < 0.5) continue
-        inside.people.add(new THREE.CapsuleGeometry(0.16, 0.34, 3, 8), x, FLOOR + 0.82, s * 1.0)
-        inside.dark.add(new THREE.SphereGeometry(0.11, 10, 8), x, FLOOR + 1.27, s * 0.98)
+        rider(x, s * 1.0, FLOOR + 0.82, 0.34)
+        inside.people.box(0.32, 0.14, 0.42, x, FLOOR + 0.55, s * 0.82)
       }
     }
     inside.metal.tube([[i0 + 0.2, 3.2, s * 0.7], [(i0 + i1) / 2, 3.2, s * 0.7], [i1 - 0.2, 3.2, s * 0.7]], 0.018, 6)
@@ -1143,13 +1375,13 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
   for (let i = 0; i < 5; i++) {
     const x = lerp(i0 + 1, i1 - 1, rnd())
     const z = (rnd() - 0.5) * 1.1
-    inside.people.add(new THREE.CapsuleGeometry(0.18, 0.62, 3, 8), x, FLOOR + 1.1, z)
-    inside.dark.add(new THREE.CapsuleGeometry(0.13, 0.5, 3, 8), x, FLOOR + 0.42, z).add(new THREE.SphereGeometry(0.11, 10, 8), x, FLOOR + 1.68, z)
+    rider(x, z, FLOOR + 1.14, 0.38)
+    for (const e of [-0.085, 0.085]) inside.people.add(new THREE.CylinderGeometry(0.085, 0.06, 0.84, 6), x + e, FLOOR + 0.42, z)
   }
 
   if (nose !== 'none') {
     if (emu) buildEmuNose(p, inside, nose === 'front', mumbai)
-    else (mono ? buildMonoNose : cmrl ? buildCmrlNose : buildNose)(style === 'kmrl' ? { ...p, emblem: new Mesher() } : p, inside, nose === 'front')
+    else (mono ? buildMonoNose : cmrl ? buildCmrlNose : driverless ? buildBemlNose : style === 'bmrcl-titagarh' ? buildTitagarhNose : buildNose)(style === 'kmrl' ? { ...p, emblem: new Mesher() } : p, inside, nose === 'front')
   }
 
   // ---- door leaves: slabs hung just outside the skin. The far side's never open, so they join the body ----
@@ -1158,7 +1390,7 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
     const OUT = emu ? -0.04 : 0.05 // (the locals' slide inside the wall)
     const IN = emu ? -0.08 : 0.01
     const [y0, y1] = [DOOR_LO - 0.01, DOOR_HI - 0.005]
-    const [w0, w1, h0, h1] = [a + 0.13, b - 0.13, WIN_LO + (cmrl || emu || mono ? 0.06 : -0.1), WIN_HI - 0.13]
+    const [w0, w1, h0, h1] = [a + 0.13, b - 0.13, WIN_LO + (cmrl || emu || mono || driverless ? 0.06 : -0.1), WIN_HI - 0.13]
     const face = (m: Mesher, ya: number, yb: number, facing: number) => {
       const shape = new THREE.Shape([new THREE.Vector2(a, ya), new THREE.Vector2(b, ya), new THREE.Vector2(b, yb), new THREE.Vector2(a, yb)])
       if (yb > h0 && ya < h0) shape.holes.push(roundRect(new THREE.Path(), w0, h0, w1, h1, 0.09))
@@ -1169,6 +1401,11 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
       sidePatch(q.steel, s, a, b, y0, WIN_LO, OUT)
       face(q.black, WIN_LO, WIN_HI, s)
       sidePatch(q.steel, s, a, b, WIN_HI, y1, OUT)
+    } else if (driverless) { // the black band runs across the doors
+      sidePatch(q.steel, s, a, b, y0, STRIPE_LO, OUT)
+      sidePatch(q.livery, s, a, b, STRIPE_LO, STRIPE_HI, OUT)
+      sidePatch(q.steel, s, a, b, STRIPE_HI, WIN_LO, OUT)
+      face(q.black, WIN_LO, y1, s)
     } else {
       if (STRIPE_LO > y0) sidePatch(q.steel, s, a, b, y0, STRIPE_LO, OUT)
       sidePatch(cmrl || medha ? q.stripe : q.livery, s, a, b, Math.max(y0, STRIPE_LO), STRIPE_HI, OUT)
@@ -1178,7 +1415,7 @@ function buildCar(style: Style, nose: Nose, variant: number): CarGeos {
     // its edges
     const cy = (y0 + y1) / 2
     for (const [xa, ya, xb, yb] of [[a, y0, a, y1], [b, y0, b, y1], [a, y0, b, y0], [a, y1, b, y1]] as const)
-      (Math.abs(xa - seal) < 1e-6 && xa === xb ? q.rubber : q.steel).grid(6, 1, (i, j) => {
+      (driverless || (Math.abs(xa - seal) < 1e-6 && xa === xb) ? q.rubber : q.steel).grid(6, 1, (i, j) => {
         const y = lerp(ya, yb, i / 6)
         return { p: [lerp(xa, xb, i / 6), y, s * (halfWidth(y) + (j ? OUT : IN))] }
       }, (v) => [v[0] - (a + b) / 2, (v[1] - cy) * 0.3, 0])
@@ -1287,7 +1524,7 @@ export class MetroFactory {
     const wavy = wavyTex()
     const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o)
     this.M = {
-      steel: std({ color: '#c6c9cd', metalness: 0.88, roughness: 0.4, envMap: env, roughnessMap: brushed, normalMap: wavy, normalScale: new THREE.Vector2(0.09, 0.09) }),
+      steel: std({ color: '#c6c9cd', metalness: 0.88, roughness: 0.4, envMap: env, roughnessMap: brushed, normalMap: wavy, normalScale: new THREE.Vector2(0.13, 0.13) }),
       black: std({ color: '#08090b', roughness: 0.1, metalness: 0, envMap: env }),
       // seams and seals lie almost flush, so they are drawn as if a little nearer
       rubber: std({ color: '#0c0d0f', roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }),
@@ -1303,7 +1540,10 @@ export class MetroFactory {
       seats: std({ color: '#a3a9ae', metalness: 0.5, roughness: 0.4, emissive: '#6a7076', emissiveIntensity: 0.12, envMap: env }),
       people: std({ color: '#3d3340', roughness: 0.9, envMap: env }),
       glow: std({ color: '#ffffff', emissive: '#fff4e0', emissiveIntensity: 1.5 }),
+      decal: std({ color: '#ffffff', vertexColors: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
     }
+    for (const m of [this.M.steel, this.M.bumper, this.M.roof]) weather(m, 'body')
+    for (const m of [this.M.dark, this.M.metal]) weather(m, 'under')
     // the skin is one-sided: without this the sun would shine in through it
     for (const m of [this.M.steel, this.M.black, this.M.bumper]) m.shadowSide = THREE.DoubleSide
   }
@@ -1319,7 +1559,7 @@ export class MetroFactory {
   private paint(color: string) {
     const key = 'paint' + color
     let m = this.liveries.get(key)
-    if (!m) this.liveries.set(key, (m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.52, clearcoat: 0.25, clearcoatRoughness: 0.4, shadowSide: THREE.DoubleSide })))
+    if (!m) this.liveries.set(key, (m = weather(new THREE.MeshPhysicalMaterial({ color, roughness: 0.52, clearcoat: 0.25, clearcoatRoughness: 0.4, shadowSide: THREE.DoubleSide }), 'body')))
     return m
   }
 
@@ -1342,7 +1582,9 @@ export class MetroFactory {
         return { steel, livery: this.livery(color), stripe: this.livery('#2a8df0'), skirt: steel, led: '#ff9420', cab: '#e9ecef', side: '#e9ecef' }
       case 'medha':
         return { steel, livery: this.livery(color), stripe: this.paint('#c8202a'), skirt: steel, led: '#ff9420', cab: '#e9ecef', side: '#23262b' }
-      default:
+      case 'bmrcl-beml':
+        return { steel: this.livery('#e9e8e6'), livery: this.livery(color), stripe: steel, skirt: steel, led: '#ff9420', cab: '#e23bb0', side: '#5a5d62' }
+      default: // Bengaluru's, Delhi's and Mumbai's
         return { steel, livery: this.livery(color), stripe: steel, skirt: steel, led: '#ff9420', cab: '#e9ecef', side: '#23262b' }
     }
   }
@@ -1353,11 +1595,14 @@ export class MetroFactory {
       // paint is deeper than the line's colour on screen; yellow would turn to orange if darkened
       const c = new THREE.Color(color)
       const { h } = c.getHSL({ h: 0, s: 0, l: 0 })
-      if (this.style === 'mono') c.offsetHSL(0, 0.08, -0.07)
+      if (color === '#e9e8e6') c.set(color) // white
+      else if (this.style === 'bmrcl-titagarh') c.set('#f3cf0a') // a clean lemon yellow
+      else if (this.style === 'bmrcl-beml') c.offsetHSL(0, 0.04, -0.04)
+      else if (this.style === 'mono') c.offsetHSL(0, 0.08, -0.07)
       else if (this.style === 'cmrl' || this.style === 'kmrl') c.offsetHSL(0, 0.1, -0.05)
       else if (h > 0.09 && h < 0.2) c.offsetHSL(0.028, 0.1, 0.08)
       else c.offsetHSL(-0.012, 0.06, -0.13)
-      m = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.06, shadowSide: THREE.DoubleSide })
+      m = weather(new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.06, shadowSide: THREE.DoubleSide }), 'body')
       this.liveries.set(color, m)
     }
     return m
@@ -1391,14 +1636,24 @@ export class MetroFactory {
   }
 
   /** The train's number: light on the cab's black mask beside the metro's emblem, dark on the steel sides */
-  private numberPlates(num: string, color: string, cab: string, side: string) {
+  private numberPlates(num: string, color: string, cab: string, ink: string) {
     const bmrcl = this.style === 'bmrcl'
+    if (this.style === 'bmrcl-beml') {
+      const side = this.lettering(512, 128, (c) => {
+        c.fillStyle = ink
+        c.font = '800 104px system-ui, sans-serif'
+        c.textAlign = 'center'
+        c.textBaseline = 'middle'
+        c.fillText(num, 256, 68, 500)
+      })
+      return { cab: this.nammaSign(cab), side }
+    }
     const front = this.style === 'mono' ? CITY.brand.toUpperCase() : num
     const mat = (light: boolean) =>
       new THREE.MeshStandardMaterial({
         map: canvasTexture(512, 128, (c) => {
           c.clearRect(0, 0, 512, 128)
-          c.fillStyle = light ? cab : side
+          c.fillStyle = light ? cab : ink
           c.font = `800 ${light && bmrcl ? 62 : light && this.style === 'mono' ? 58 : light && this.style !== 'cmrl' && this.style !== 'kmrl' ? 100 : light ? 62 : 104}px system-ui, sans-serif`
           c.textAlign = 'center'
           c.textBaseline = 'middle'
@@ -1420,6 +1675,38 @@ export class MetroFactory {
         roughness: 0.5,
       })
     return { cab: mat(true), side: mat(false) }
+  }
+
+  private lettering(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
+    return new THREE.MeshStandardMaterial({ map: canvasTexture(w, h, draw, true), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, roughness: 0.5 })
+  }
+
+  /** Namma Metro's emblem: four slender leaves, crossing at a diamond */
+  private nammaSign(ink: string) {
+    let m = this.signs.get(ink)
+    if (!m) {
+      m = this.lettering(256, 288, (c) => {
+        c.strokeStyle = c.fillStyle = ink
+        c.lineWidth = 11
+        for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+          c.save()
+          c.translate(128 + sx * 52, 144 + sy * 78)
+          c.rotate(sx * sy * 1.0)
+          c.beginPath()
+          c.ellipse(0, 0, 50, 24, 0, 0, Math.PI * 2)
+          c.stroke()
+          c.beginPath()
+          c.arc(0, 0, 9, 0, Math.PI * 2)
+          c.fill()
+          c.restore()
+        }
+        c.translate(128, 144)
+        c.rotate(Math.PI / 4)
+        c.strokeRect(-22, -22, 44, 44)
+      })
+      this.signs.set(ink, m)
+    }
+    return m
   }
 
   private signs = new Map<string, THREE.MeshStandardMaterial>()
@@ -1505,7 +1792,7 @@ export class MetroFactory {
     const look = this.look(color)
     const led = this.ledDisplay(dest, look.led)
     const plates = this.numberPlates(num, color, look.cab, look.side)
-    const sign = this.roundel(look.skirt === look.steel ? '#ffffff' : '#2b4a63')
+    const sign = this.style === 'bmrcl-beml' ? this.nammaSign(color) : this.roundel(look.skirt === look.steel ? '#ffffff' : '#2b4a63')
     const cars: MetroCar[] = []
     const pitch = CAR_LEN + gap
     for (let k = 0; k < count; k++) {
@@ -1529,7 +1816,7 @@ export class MetroFactory {
       const leaves: [THREE.Group, THREE.Group] = [make(geos.leaves[0], true), make(geos.leaves[1], true)]
       car.add(make(geos.body, true), inside, ...leaves)
       group.add(car)
-      const trim = Object.entries(this.M).filter(([n]) => ['rubber', 'chrome', 'glass', 'inside', 'metal'].includes(n)).map(([, m]) => m as THREE.Material)
+      const trim = Object.entries(this.M).filter(([n]) => ['rubber', 'chrome', 'glass', 'inside', 'metal', 'decal'].includes(n)).map(([, m]) => m as THREE.Material)
       const hide: THREE.Object3D[] = [inside]
       car.traverse((o) => {
         if (o instanceof THREE.Mesh && trim.includes(o.material as THREE.Material)) hide.push(o)
@@ -1568,17 +1855,19 @@ function couplingGeometry(gap: number) {
   return m.geometry()
 }
 
-/** The pleated gangway between two cars */
+/** The gangway between two cars: pleated rubber round the body's own section, and the cables slung beneath it */
 function bellowsGeometry(gap: number) {
-  const pleats = 9
-  const gs: THREE.BufferGeometry[] = []
-  for (let i = 0; i < pleats; i++) {
-    const big = i % 2 === 0 ? 0.05 : 0
-    const g = new THREE.BoxGeometry(2.36 + big * 2, 2.62 + big, gap / pleats + 0.004)
-    g.translate(0, 2.36, ((i + 0.5) / pleats) * gap)
-    gs.push(g)
-  }
-  const out = mergeGeometries(gs)
-  gs.forEach((g) => g.dispose())
-  return out
+  const m = new Mesher()
+  const half = PROFILE.filter((q) => q.y > 1.05)
+  const loop = [...half, ...[...half].reverse().map((q) => new THREE.Vector3(-q.x, q.y, 0))]
+  const ROUND = 44
+  const FOLDS = 9
+  m.grid(ROUND, FOLDS * 2, (i, j) => {
+    const q = i === ROUND ? loop[0] : loop[Math.round((i / ROUND) * (loop.length - 1))]
+    const k = j % 2 ? 0.93 : 0.865
+    return { p: [q.x * k, 2.45 + (q.y - 2.45) * k, (j / (FOLDS * 2)) * gap] }
+  }, (v) => [v[0], v[1] - 2.45, 0])
+  m.box(0.3, 0.26, gap, 0, 0.76, gap / 2) // the bar that couples them
+  for (const x of [-0.95, -0.8, 0.8, 0.95]) m.tube([[x, 0.95, -0.05], [x, 0.66, gap * 0.3], [x, 0.66, gap * 0.7], [x, 0.95, gap + 0.05]], 0.026, 6)
+  return m.geometry()
 }
